@@ -28,6 +28,9 @@
 # 4. Functional profiles
 #   a) distribution
 #   b) ratios
+# 5. Differential abundance
+#   a) read files
+#   b) ratios
 #
 ###############################################################################
 # time: takes ~1 hour because of the many maps produced
@@ -36,15 +39,19 @@
 ###############################################################################
 
 # load packages and functions
-#setwd("../")
+setwd("../")
+
 source("scripts/functions.R")
 library(vegan)
 library(tidyverse)
 library(ggnewscale)
 library(ggpubr)
+library(ggrepel)
+library(patchwork)
 library(pheatmap)
 library(sf)
 library(terra)
+library(tidyterra)
 library(jpeg)
 library(raster)
 library(scales)
@@ -80,6 +87,7 @@ crete_peaks <- read_delim("spatial_data/crete_mountain_peaks.csv", delim=";", co
              crs="WGS84")
 
 clc_crete_shp <- st_read("spatial_data/clc_crete_shp/clc_crete_shp.shp")
+
 crete_geology <- st_read("spatial_data/crete_geology/crete_geology.shp")
 natura_crete <- sf::st_read("spatial_data/natura2000/natura2000_crete.shp")
 wdpa_crete <- sf::st_read("spatial_data/wdpa_crete/wdpa_crete.shp") %>% filter(DESIG_ENG=="Wildlife Refugee") %>%
@@ -87,6 +95,47 @@ wdpa_crete <- sf::st_read("spatial_data/wdpa_crete/wdpa_crete.shp") %>% filter(D
 
 natura_crete_land <- st_intersection(natura_crete, crete_shp)
 natura_crete_land_sci <- natura_crete_land %>% filter(SITETYPE=="B")
+
+################# G2 model from the paper ####################
+# Seasonal monitoring of soil erosion at regional scale:
+# An application of the G2 model in Crete focusing on agricultural land uses
+g2_model_all <- terra::rast("spatial_data/1-s2.0-S0303243413001116-mmc1.kmz")
+
+# the values are rgb values
+#  has 4 layers is because it’s an RGBA image
+# red, green, blue, alpha
+
+r <- g2_model_all
+
+# Drop alpha where transparent
+r[[1:3]][r[[4]] == 0] <- NA
+
+# Keep only RGB
+r <- r[[1:3]]
+# Convert RGB (0–255) to 0–1 scale for ggplot
+r <- r / 255
+
+# Convert to data frame for ggplot
+r_df <- as.data.frame(r, xy = TRUE, na.rm = TRUE)
+colnames(r_df) <- c("x", "y", "R", "G", "B")
+r_df$col <- rgb(r_df$R, r_df$G, r_df$B)
+
+# final raster df
+g2_model <- r_df
+
+# rivers
+rivers <- sf::st_read("spatial_data/rivers-edited_crete/rivers-edited.shp")
+
+# springs
+#
+springs <- sf::st_read("spatial_data/springs_crete/springs.shp")
+
+springs_grs <- springs |>
+    st_set_crs(crs(rivers))
+
+springs <- springs_grs |>
+    st_transform(crs="WGS84")
+
 # raster DEM hangling
 dem_crete <- raster("spatial_data/dem_crete/dem_crete.tif")
 dem_crete_pixel <- as(dem_crete, "SpatialPixelsDataFrame")
@@ -135,9 +184,9 @@ hwsd2_df <- hwsd2_df |>
 
 
 ##### hilda transitions 40 years
-hilda_id_names <- read_delim("spatial_data/hilda_1978_2018/hilda_1978_2018.tsv", delim="\t")
+hilda_id_names <- read_delim("spatial_data/hilda_1976_2016/hilda_1976_2016.tsv", delim="\t")
 
-hilda_1978_2018 <- st_read("spatial_data/hilda_1978_2018/hilda_1978_2018.shp") |>
+hilda_1976_2016 <- st_read("spatial_data/hilda_1976_2016/hilda_1976_2016.shp") |>
     filter(lyr_1>0) |>
     left_join(hilda_id_names, by=c("lyr_1"="lyr.1"))
 #### protected areas
@@ -231,8 +280,12 @@ ggsave("figures/map_crete_dem_tr.png",
 crete_blank <- ggplot() +
     geom_sf(crete_shp, mapping=aes()) +
     geom_point(locations_spatial,
-            mapping=aes(x=longitude, y=latitude, color=UCIE),
-            size=6,
+            mapping=aes(x=longitude,
+                        y=latitude,
+                        color=UCIE,
+                        shape=as.character(cluster)),
+            size=8,
+            alpha=0.8,
             show.legend=F) +
     geom_jitter(width = 0.25, height = 0.25)+
     scale_color_manual(values=locations_spatial$UCIE, guide="none")+
@@ -345,6 +398,178 @@ ggsave("figures/map_crete_routes_tr.png",
        dpi = 300,
        units="cm",
        device="png")
+
+
+#------------------------------------------------#
+# G2 model for soil erosion in Crete
+#------------------------------------------------#
+
+crete_g2 <- ggplot() +
+    geom_sf(crete_shp, mapping=aes()) +
+    geom_raster(data = r_df, aes(x = x, y = y, fill = col)) +
+    scale_fill_identity() +
+    coord_sf(crs="WGS84") +
+    theme_bw()+
+    theme(axis.title=element_blank(),
+          panel.border = element_blank(),
+          plot.background = element_rect(fill='transparent', color=NA), #transparent plot bg
+          panel.grid.major = element_blank(), #remove major gridlines
+          panel.grid.minor = element_blank(), #remove minor gridlines
+          legend.background = element_rect(fill='transparent'), #transparent legend bg
+          line = element_blank(),
+          axis.text=element_blank(),
+          legend.text=element_text(size=5),
+          legend.title = element_text(size=5),
+          legend.position = "bottom",
+          legend.box.background = element_blank())
+
+
+ggsave("figures/map_crete_g2.tiff", 
+       plot=crete_g2, 
+       height = 10, 
+       width = 20,
+       dpi = 300, 
+       units="cm",
+       device="tiff")
+
+ggsave("figures/map_crete_g2.png", 
+       plot=crete_g2, 
+       height = 10, 
+       width = 20,
+       dpi = 300, 
+       units="cm",
+       device="png")
+
+crete_g2_tr <- crete_g2 + theme(legend.position = "none",
+                                    panel.background = element_rect(fill='transparent'),
+                                    plot.background = element_rect(fill='transparent', color=NA)) #transparent plot bg
+ggsave("figures/map_crete_g2_tr.png",
+       bg='transparent',
+       plot=crete_g2_tr,
+       height = 10,
+       width = 20,
+       dpi = 300,
+       units="cm",
+       device="png")
+
+
+#------------------------------------------------#
+# river in Crete
+#------------------------------------------------#
+
+crete_rivers <- ggplot() +
+    geom_sf(crete_shp, mapping=aes()) +
+    geom_sf(rivers,
+            colour="dodgerblue",fill="dodgerblue",
+            mapping=aes(),
+            alpha=1,
+            show.legend=T) +
+    coord_sf(crs="WGS84") +
+    theme_bw()+
+    theme(axis.title=element_blank(),
+          panel.border = element_blank(),
+          plot.background = element_rect(fill='transparent', color=NA), #transparent plot bg
+          panel.grid.major = element_blank(), #remove major gridlines
+          panel.grid.minor = element_blank(), #remove minor gridlines
+          legend.background = element_rect(fill='transparent'), #transparent legend bg
+          line = element_blank(),
+          axis.text=element_blank(),
+          legend.text=element_text(size=5),
+          legend.title = element_text(size=5),
+          legend.position = "bottom",
+          legend.box.background = element_blank())
+
+
+ggsave("figures/map_crete_rivers.tiff", 
+       plot=crete_rivers, 
+       height = 10, 
+       width = 20,
+       dpi = 300, 
+       units="cm",
+       device="tiff")
+
+ggsave("figures/map_crete_rivers.png", 
+       plot=crete_rivers, 
+       height = 10, 
+       width = 20,
+       dpi = 300, 
+       units="cm",
+       device="png")
+
+crete_rivers_tr <- crete_rivers + theme(legend.position = "none",
+                                    panel.background = element_rect(fill='transparent'),
+                                    plot.background = element_rect(fill='transparent', color=NA)) #transparent plot bg
+ggsave("figures/map_crete_rivers_tr.png",
+       bg='transparent',
+       plot=crete_rivers_tr,
+       height = 10,
+       width = 20,
+       dpi = 300,
+       units="cm",
+       device="png")
+
+
+
+#------------------------------------------------#
+# springs in Crete
+#------------------------------------------------#
+
+crete_springs <- ggplot() +
+    geom_sf(crete_shp, mapping=aes()) +
+    geom_sf(springs,
+            colour="gold2",fill="gold2",
+            mapping=aes(),
+            size=0.61,
+            alpha=1,
+            show.legend=T) +
+    coord_sf(crs="WGS84") +
+    theme_bw()+
+    theme(axis.title=element_blank(),
+          panel.border = element_blank(),
+          plot.background = element_rect(fill='transparent', color=NA), #transparent plot bg
+          panel.grid.major = element_blank(), #remove major gridlines
+          panel.grid.minor = element_blank(), #remove minor gridlines
+          legend.background = element_rect(fill='transparent'), #transparent legend bg
+          line = element_blank(),
+          axis.text=element_blank(),
+          legend.text=element_text(size=5),
+          legend.title = element_text(size=5),
+          legend.position = "bottom",
+          legend.box.background = element_blank())
+
+
+ggsave("figures/map_crete_springs.tiff", 
+       plot=crete_springs, 
+       height = 10, 
+       width = 20,
+       dpi = 300, 
+       units="cm",
+       device="tiff")
+
+ggsave("figures/map_crete_springs.png", 
+       plot=crete_springs, 
+       height = 10, 
+       width = 20,
+       dpi = 300, 
+       units="cm",
+       device="png")
+
+crete_springs_tr <- crete_springs + theme(legend.position = "none",
+                                    panel.background = element_rect(fill='transparent'),
+                                    plot.background = element_rect(fill='transparent', color=NA)) #transparent plot bg
+ggsave("figures/map_crete_springs_tr.png",
+       bg='transparent',
+       plot=crete_springs_tr,
+       height = 10,
+       width = 20,
+       dpi = 300,
+       units="cm",
+       device="png")
+
+#------------------------------------------------#
+# clusters in the map
+#------------------------------------------------#
+# add more clusters and different colors
 
 ### clusters maps
 cluster_cols=c("1"="#009E73",
@@ -961,7 +1186,7 @@ hilda_colors <- c("pasture/rangeland (stable)" = "#F4C430",  # Gold
 
 crete_hilda_g <- ggplot() +
     geom_sf(crete_shp, mapping=aes()) +
-    geom_sf(hilda_1978_2018,
+    geom_sf(hilda_1976_2016,
             mapping=aes(fill=hilda_name),
             alpha=1,
             colour="transparent",
@@ -1023,7 +1248,6 @@ g_wdpa <- ggplot()+
     theme(legend.position="bottom",
           legend.margin=margin())+
     guides(fill=guide_legend(nrow=5,byrow=TRUE, title="")) +
-
     theme(axis.title=element_blank(),
           panel.border = element_blank(),
           panel.grid.major = element_blank(), #remove major gridlines
@@ -1062,24 +1286,26 @@ ggsave("figures/map_crete_protected_tr.png",
 fig_data_cube <- ggarrange(crete_dem_tr,
                            crete_corine_tr,
                            crete_geology_tr,
+                           crete_rivers_tr,
                            crete_hwsd2_tr,
                            crete_hilda_tr,
                            crete_wdpa_tr,
                            crete_bioclim1_tr,
                            crete_bioclim12_tr,
                            crete_aridity_tr,
+                           crete_g2_tr,
                            crete_desertification_tr,
-          labels = LETTERS[seq( from = 1, to = 10 )],
+          labels = LETTERS[seq( from = 1, to = 12 )],
           align = "hv",
-          ncol = 2,
-          nrow = 5,
+          ncol = 3,
+          nrow = 4,
           font.label=list(color="black",size=22)) + bgcolor("white")
 
 ggsave("figures/map_crete_data_cube.png",
        plot=fig_data_cube,
-       height = 20,
-       width = 20,
-       dpi = 300,
+       height = 25,
+       width = 35,
+       dpi = 600,
        units="cm",
        device="png")
 
@@ -1126,8 +1352,21 @@ phyla_stats <- phyla_samples_summary %>%
 ### distribution phyla samples
 distribution_phyla_samples <- ggplot(phyla_stats,
        aes(x = proportion_sample, y = Phylum)) +
-  geom_point(size = 2) +  # Use a larger dot
-  scale_y_discrete(limits=rev) +
+  geom_point(mapping=aes(color = average_relative,
+                         size = average_relative)) +  # Use a larger dot
+  scale_y_discrete(limits = function(x) rev(x))+
+  labs(color = "Mean relative\nabundance",
+       size = "Mean relative\nabundance") +
+  guides(color = guide_legend(),
+         size = guide_legend()) +
+  scale_size_continuous(
+    range  = c(2,6),
+    breaks = pretty_breaks(n = 8)
+  ) +
+  scale_color_viridis_c(
+    option = "D",               # "A","B","C","D","E","F" etc.
+    breaks = pretty_breaks(n = 8)
+  ) +
   xlab("Samples proportion")+
   ylab("Phylum")+
   theme_bw() +
@@ -1135,8 +1374,10 @@ distribution_phyla_samples <- ggplot(phyla_stats,
     panel.grid.major.x = element_blank(),
     axis.title.x=element_text(face="bold", size=13),
     axis.title.y=element_text(face="bold", size=13),
+    legend.position=c(0.6,0.2),
     panel.grid.minor.x = element_blank(),
-    panel.grid.major.y = element_line(colour = "grey60", linetype = "dashed")
+    panel.grid.major.y = element_line(colour = "grey60",
+                                      linetype = "dashed")
   )
 
 ggsave("figures/taxonomy_distribution_phyla_samples.png",
@@ -1145,6 +1386,7 @@ ggsave("figures/taxonomy_distribution_phyla_samples.png",
        height = 20,
        width = 14,
        units="cm")
+
 #####
 taxa_samples_summary <- community_matrix_l %>%
     group_by(ENA_RUN,scientificName, classification) %>%
@@ -1429,6 +1671,7 @@ ggsave("figures/taxonomy_representative_phyla_box_arid_f.png",
        height = 40,
        width = 40,
        units="cm")
+
 ############################ Heatmap distribution Phyla Samples ############################
 phyla_samples_w_z <- phyla_samples_summary %>%
     pivot_wider(id_cols=ENA_RUN,
@@ -1631,6 +1874,13 @@ taxa_sample_abundance <- community_matrix_l |>
     mutate(prevalence_class=ifelse(n_samples<10 & mean_rel_abundance>0.003,
                                    "specialists",ifelse(n_samples>120, "generalists","no classification")))
 
+label_data <- taxa_sample_abundance %>%
+  dplyr::filter(prevalence_class %in% c("specialists", "generalists")) %>%
+  dplyr::group_by(prevalence_class) %>%
+  dplyr::slice_max(order_by = mean_rel_abundance, n = 40, with_ties = FALSE) %>%
+  dplyr::ungroup()
+
+
 taxa_stat_sample <- ggplot() +
     geom_point(taxa_sample_abundance,
                mapping=aes(x=proportion_samples, y=mean_rel_abundance, color=prevalence_class)) +
@@ -1640,6 +1890,20 @@ taxa_stat_sample <- ggplot() +
 #                              ymin=mean_abundance-sd_abundance,
 #                              ymax=mean_abundance+sd_abundance,
 #                              alpha=0.5))+
+    geom_text_repel(
+                    data = label_data,
+                    aes(x = proportion_samples, y = mean_rel_abundance,
+                        label = scientificName, color = prevalence_class),
+                    size = 3.5,
+                    show.legend = FALSE,
+                    force = 1,                # increase pushing force a bit
+                    max.overlaps = 40,        # allow ggrepel to drop labels if needed (lower = stricter)
+                    box.padding = 0.6,
+                    point.padding = 0.25,
+                    min.segment.length = 0,
+                    segment.alpha = 0.5,
+                    seed = 123                # reproducible placement
+                    ) +
     scale_color_manual(values=c("generalists"="#1370A1",
                                 "no classification"="#999999",
                                 "specialists"="#AE6120"),
@@ -1711,6 +1975,22 @@ ggsave("figures/fig2_taxonomy_a.png",
        height = 30, 
        width = 30,
        dpi = 300, 
+       units="cm",
+       device="png")
+
+###### figure 4 for Crete Idea
+
+figure_4 <- (taxa_stat_sample + distribution_phyla_samples + plot_layout(widths=c(0.75,0.25))) / crete_blank +
+  plot_layout(heights = c(1,0.5)) +
+  plot_annotation(tag_levels = 'A') &
+  theme(plot.tag = element_text(size = 22),
+        plot.background = element_rect(fill = "white", colour = NA))
+
+ggsave("figures/fig_isd_microbiome.png", 
+       plot=figure_4, 
+       height = 35, 
+       width = 30,
+       dpi = 600, 
        units="cm",
        device="png")
 
@@ -1833,6 +2113,7 @@ for (var in vars){
 # abiotic pairs scatterplots
 abiotic <- c("total_nitrogen",
              "water_content",
+             "aridity",
              "total_organic_carbon",
              "carbon_nitrogen_ratio",
              "sample_volume_or_weight_for_DNA_extraction",
@@ -1849,6 +2130,9 @@ cats <- c("vegetation_zone",
           "LABEL1",
           "LABEL2",
           "LABEL3",
+          "erosion_g2",
+          "hilda_name",
+          "HWSD2_value",
           "aridity_class",
           "elevation_bin",
           "cluster",
@@ -2103,7 +2387,811 @@ ggsave("figures/ordination_nmds_genera_plot_f.png",
        units="cm")
 
 
-############################## 4. Functional profiles ############################
+############################## 4. Statistics ############################
+
+#-------------------------- kruskal -------------------------#
+kw_hm <- read_delim( "results/stats_maps_kw.tsv", delim="\t")
+
+kruskal_g <- ggplot(kw_hm, aes(x = factor, y = variable, fill = logp)) +
+    geom_tile() +
+    geom_text(aes(label = sig), size = 3) +
+    scale_fill_gradient2(
+                         name = "-log10(p_adj)", na.value = "grey90",
+                         breaks = pretty_breaks(n = 6)
+                         ) +
+    coord_fixed() +
+    coord_flip() +
+    labs(x = "", y = "Community and Diveristy indices", title="Kruskal-Wallis rank sum test")+
+    theme_bw() +
+    theme(
+          axis.text.x = element_text(angle = 40, hjust = 1),
+          panel.grid = element_blank()
+    )
+
+ggsave("figures/community_kruskal_maps_heatmap_plot.png",
+       plot=kruskal_g,
+       device="png",
+       height = 20,
+       width = 23,
+       units="cm")
+#-------------------------- permanova -------------------------#
+
+permanova_results <- read_delim("results/stats_permanova_results.tsv", delim="\t")
+
+permanova_g <- ggplot(permanova_results, aes(x = factor, y = R2, size = logp)) +
+  geom_point(alpha = 0.8) +
+  scale_size_continuous(name = "-log10(p_adj)") +
+  labs(x = NULL, y = "Effect size (R²)", title = "PERMANOVA effects (R² vs significance)") +
+  coord_flip() +
+  theme_bw() +
+  theme(panel.grid.major.y = element_blank())+
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+ggsave("figures/community_permanova_bubble_plot.png",
+       plot=permanova_g,
+       device="png",
+       height = 30,
+       width = 10,
+       units="cm")
+
+figure_5 <- kruskal_g / permanova_g +
+  plot_layout(heights = c(1,0.5)) +
+  plot_annotation(tag_levels = 'A') &
+  theme(plot.tag = element_text(size = 18),
+        plot.background = element_rect(fill = "white", colour = NA))
+
+ggsave("figures/fig_isd_community_stats_a.png", 
+       plot=figure_5, 
+       height = 20, 
+       width = 20,
+       dpi = 600, 
+       units="cm",
+       device="png")
+
+
+#----------------------- Differential Abundance -------------------------#
+
+# aridity class
+## read data
+ancombc2_aridity_class <- readRDS("results/ancombc2/ancombc2_aridity_class_results.RDS")
+
+
+# feature table summary 
+ancombc2_arid_f <- ancombc2_aridity_class$feature_table 
+
+ancombc2_arid_taxa <- ancombc2_arid_f |>
+    as.data.frame() |>
+    rownames_to_column(var="taxon") |>
+    as_tibble() |>
+    mutate(reads = rowSums(across(where(is.numeric)), na.rm = TRUE)) |>
+    mutate(n_samples = rowSums(across(starts_with("ER")) > 0, na.rm = TRUE)) |>
+    dplyr::select(taxon,reads,n_samples) |>
+    filter(reads>100 , taxon!="Chloroplast")
+    
+
+# keep only results
+ancombc2_arid_r <- ancombc2_aridity_class$res
+# transform to long format
+# note that ancombc2 uses one class as baseline. here is Dry sub-humid
+ancombc2_arid_long <- ancombc2_arid_r %>%
+    dplyr::select(taxon, starts_with("lfc_"), starts_with("p_")) %>%
+    pivot_longer(
+                 cols = -taxon,
+                 names_to = c(".value", "aridity_class"),
+                 names_pattern = "(lfc|p)_(?:aridity_class)?(.*)"
+                 ) %>%
+    mutate(
+           aridity_class = ifelse(aridity_class == "(Intercept)","Dry sub-humid", aridity_class)
+    )
+
+# data preparation for plot
+ancombc2_arid_long_g <- ancombc2_arid_long |>
+    group_by(aridity_class) |>
+    mutate(
+           logp  = -log10(pmax(p, .Machine$double.xmin)),  # avoid -Inf
+           sig   = case_when(
+                             p < 0.05 & lfc > 0  ~ "Up (FDR<0.05)",
+                             p < 0.05 & lfc < 0  ~ "Down (FDR<0.05)",
+                             TRUE                    ~ "NS")
+           ) |>
+    ungroup() |>
+    mutate(
+           aridity_class = factor(
+                                  aridity_class,
+                                  levels = c("Semi-Arid","Dry sub-humid","Humid")  # set your order
+           )) |>
+    filter(taxon %in% ancombc2_arid_taxa$taxon) |>
+    left_join(ancombc2_arid_taxa)
+
+# for labels keep the top and tail of each sig category
+top_up <- ancombc2_arid_long_g %>%
+    filter(sig == "Up (FDR<0.05)") %>%
+    group_by(aridity_class) %>%
+    arrange(p, desc(abs(lfc)), .by_group = TRUE) %>%
+    slice_head(n = 10) %>%
+    ungroup()
+
+# and tail
+tail_down <- ancombc2_arid_long_g %>%
+    filter(sig == "Down (FDR<0.05)") %>%
+    group_by(aridity_class) %>%
+    arrange(logp, sort(lfc), .by_group = TRUE) %>%
+    slice_tail(n = 10) %>%   # take the “tail” 10 within the ordered list
+    ungroup()
+
+label_data_arid <- bind_rows(top_up,tail_down)
+
+
+# volcano plot
+ancombc2_arid_g <- ggplot() +
+    geom_point(ancombc2_arid_long_g, mapping = aes(x = lfc,
+                                              y = logp,
+                                              color=sig,
+                                              shape = sig,
+                                              size = n_samples), alpha = 0.7) +
+    geom_vline(xintercept = c(-0.5, 0.5), linetype = "dashed") +  # LFC guide
+    geom_hline(yintercept = -log10(0.05), linetype = "dashed") +  # raw p=0.05 guide
+    geom_text_repel(
+                    data = label_data_arid,
+                    aes(x = lfc, y = logp,
+                        label = taxon, color = sig),
+                    size = 2.5,
+                    show.legend = FALSE,
+                    force = 1,                # increase pushing force a bit
+                    max.overlaps = 40,        # allow ggrepel to drop labels if needed (lower = stricter)
+                    box.padding = 0.6,
+                    point.padding = 0.25,
+                    min.segment.length = 0,
+                    segment.alpha = 0.5,
+                    seed = 123                # reproducible placement
+                    ) +
+    facet_wrap(~ aridity_class, nrow = 1, scales = "free_y") +
+    scale_color_manual(
+                       values = c(
+                                  "Up (FDR<0.05)" = "#D55E00",   # orange-red
+                                  "Down (FDR<0.05)" = "#0072B2", # blue
+                                  "NS" = "grey70"),
+                       guide="legend") +
+    scale_shape_manual(
+                       values = c(
+                                  "Up (FDR<0.05)" = 16,  # filled circle
+                                  "Down (FDR<0.05)" = 17, # triangle
+                                  "NS" = 1               # open circle
+                                  ),
+                       guide = "legend"
+                       ) +
+    scale_size_continuous(
+                           range = c(0.8, 3.5),                   # smaller overall point size range
+                           breaks = c(10, 20, 40, 80, 130),      # more granularity in legend
+                           guide = guide_legend(
+                                                title = "# samples",
+                                                title.position = "left",
+                                                override.aes = list(shape = 16),
+                                                keyheight = unit(3, "mm"),           # smaller legend keys
+                                                keywidth = unit(3, "mm"),
+                                                label.position = "right")
+                           ) +
+    guides(
+           color = guide_legend(title = "Significance", override.aes = list(shape = c(16, 17, 1))),
+           shape = "none"  # hide the second legend
+           ) +
+    labs(
+         x = "Log fold-change (lfc)",
+         y = expression(-log[10](p)),
+         shape = NULL,
+         #title = "Volcano plots by aridity class",
+         size = "# samples"
+         ) +
+    theme_bw() +
+    theme(
+          panel.grid = element_blank(),
+          strip.background = element_rect(fill = NA),
+          legend.position = "bottom")
+
+ggsave("figures/community_diffential_aridity_class.png", 
+       plot=ancombc2_arid_g, 
+       height = 10, 
+       width = 30,
+       dpi = 300, 
+       units="cm",
+       device="png")
+
+# ------------------ Desertification ------------------#
+
+ancombc2_esa_class <- readRDS("results/ancombc2/ancombc2_esa_results.RDS")
+
+# keep only results
+ancombc2_esa_r <- ancombc2_esa_class$res
+
+# feature table summary 
+ancombc2_esa_f <- ancombc2_esa_class$feature_table 
+
+ancombc2_esa_taxa <- ancombc2_esa_f |>
+    as.data.frame() |>
+    rownames_to_column(var="taxon") |>
+    as_tibble() |>
+    mutate(reads = rowSums(across(where(is.numeric)), na.rm = TRUE)) |>
+    mutate(n_samples = rowSums(across(starts_with("ER")) > 0, na.rm = TRUE)) |>
+    dplyr::select(taxon,reads,n_samples) |>
+    filter(reads>100 , taxon!="Chloroplast")
+
+# transform to long format
+# note that ancombc2 uses one class as baseline. here is Dry sub-humid
+ancombc2_esa_long <- ancombc2_esa_r %>%
+    dplyr::select(taxon, starts_with("lfc_"), starts_with("p_")) %>%
+    pivot_longer(
+                 cols = -taxon,
+                 names_to = c(".value", "ESA_12CL"),
+                 names_pattern = "(lfc|p)_(?:ESA_12CL)?(.*)"
+                 ) %>%
+    mutate(
+           esa_class = ifelse(ESA_12CL == "(Intercept)","C1", ESA_12CL)
+    )
+
+# data preparation for plot
+ancombc2_esa_long_g <- ancombc2_esa_long |>
+    group_by(esa_class) |>
+    mutate(
+           logp  = -log10(pmax(p, .Machine$double.xmin)),  # avoid -Inf
+           sig   = case_when(
+                             p < 0.05 & lfc > 0  ~ "Up (FDR<0.05)",
+                             p < 0.05 & lfc < 0  ~ "Down (FDR<0.05)",
+                             TRUE                    ~ "NS")
+           ) |>
+    ungroup() |>
+    mutate(
+           esa_class = factor(
+                                  esa_class,
+                                  levels = c("P","F1","F2","F3","C1","C2")  # set your order
+           )) |>
+    filter(taxon %in% ancombc2_esa_taxa$taxon) |>
+    left_join(ancombc2_esa_taxa)
+
+# for labels keep the top and tail of each sig category
+top_up <- ancombc2_esa_long_g %>%
+    filter(sig == "Up (FDR<0.05)") %>%
+    group_by(esa_class) %>%
+    arrange(p, desc(abs(lfc)), .by_group = TRUE) %>%
+    slice_head(n = 10) %>%
+    ungroup()
+
+# and tail
+tail_down <- ancombc2_esa_long_g %>%
+    filter(sig == "Down (FDR<0.05)") %>%
+    group_by(esa_class) %>%
+    arrange(logp, sort(lfc), .by_group = TRUE) %>%
+    slice_tail(n = 10) %>%   # take the “tail” 10 within the ordered list
+    ungroup()
+
+label_data_esa <- bind_rows(top_up,tail_down)
+
+# volcano plot
+ancombc2_esa_g <- ggplot() +
+    geom_point(ancombc2_esa_long_g, mapping = aes(x = lfc,
+                                              y = logp,
+                                              color=sig,
+                                              shape = sig,
+                                              size = n_samples), alpha = 0.7) +
+    geom_vline(xintercept = c(-0.5, 0.5), linetype = "dashed") +  # LFC guide
+    geom_hline(yintercept = -log10(0.05), linetype = "dashed") +  # raw p=0.05 guide
+    geom_text_repel(
+                    data = label_data_esa,
+                    aes(x = lfc, y = logp,
+                        label = taxon, color = sig),
+                    size = 2.5,
+                    show.legend = FALSE,
+                    force = 1,                # increase pushing force a bit
+                    max.overlaps = 40,        # allow ggrepel to drop labels if needed (lower = stricter)
+                    box.padding = 0.6,
+                    point.padding = 0.25,
+                    min.segment.length = 0,
+                    segment.alpha = 0.5,
+                    seed = 123                # reproducible placement
+                    ) +
+    facet_wrap(~ esa_class, nrow = 2, scales = "free_y") +
+    scale_color_manual(
+                       values = c(
+                                  "Up (FDR<0.05)" = "#D55E00",   # orange-red
+                                  "Down (FDR<0.05)" = "#0072B2", # blue
+                                  "NS" = "grey70"),
+                       guide="legend") +
+    scale_shape_manual(
+                       values = c(
+                                  "Up (FDR<0.05)" = 16,  # filled circle
+                                  "Down (FDR<0.05)" = 17, # triangle
+                                  "NS" = 1               # open circle
+                                  ),
+                       guide = "legend"
+                       ) +
+    scale_size_continuous(
+                           range = c(0.8, 3.5),                   # smaller overall point size range
+                           breaks = c(10, 20, 40, 80, 130),      # more granularity in legend
+                           guide = guide_legend(
+                                                title = "# samples",
+                                                title.position = "left",
+                                                override.aes = list(shape = 16),
+                                                keyheight = unit(3, "mm"),           # smaller legend keys
+                                                keywidth = unit(3, "mm"),
+                                                label.position = "right")
+                           ) +
+    guides(
+           color = guide_legend(title = "Significance", override.aes = list(shape = c(16, 17, 1))),
+           shape = "none"  # hide the second legend
+           ) +
+    labs(
+         x = "Log fold-change (lfc)",
+         y = expression(-log[10](p)),
+         shape = NULL,
+         #title = "Volcano plots by aridity class",
+         size = "# samples"
+         ) +
+    theme_bw() +
+    theme(
+          panel.grid = element_blank(),
+          strip.background = element_rect(fill = NA),
+          legend.position = "bottom")
+
+ggsave("figures/community_diffential_esa_class.png", 
+       plot=ancombc2_esa_g, 
+       height = 20, 
+       width = 30,
+       dpi = 300, 
+       units="cm",
+       device="png")
+
+# ------------------ Label2 ------------------#
+
+ancombc2_label2_class <- readRDS("results/ancombc2/ancombc2_label2_results.RDS")
+
+# keep only results
+ancombc2_label2_r <- ancombc2_label2_class$res
+
+# feature table summary 
+ancombc2_label2_f <- ancombc2_label2_class$feature_table 
+
+ancombc2_label2_taxa <- ancombc2_label2_f |>
+    as.data.frame() |>
+    rownames_to_column(var="taxon") |>
+    as_tibble() |>
+    mutate(reads = rowSums(across(where(is.numeric)), na.rm = TRUE)) |>
+    mutate(n_samples = rowSums(across(starts_with("ER")) > 0, na.rm = TRUE)) |>
+    dplyr::select(taxon,reads,n_samples) |>
+    filter(reads>100 , taxon!="Chloroplast")
+
+# transform to long format
+# note that ancombc2 uses one class as baseline. here is Dry sub-humid
+ancombc2_label2_long <- ancombc2_label2_r %>%
+    dplyr::select(taxon, starts_with("lfc_"), starts_with("p_")) %>%
+    pivot_longer(
+                 cols = -taxon,
+                 names_to = c(".value", "LABEL2"),
+                 names_pattern = "(lfc|p)_(?:LABEL2)?(.*)"
+                 )  %>%
+    mutate(
+           label2_class = ifelse(LABEL2 == "(Intercept)","Arable land", LABEL2)
+    )
+
+# data preparation for plot
+ancombc2_label2_long_g <- ancombc2_label2_long |>
+    group_by(label2_class) |>
+    mutate(
+           logp  = -log10(pmax(p, .Machine$double.xmin)),  # avoid -Inf
+           sig   = case_when(
+                             p < 0.05 & lfc > 0  ~ "Up (FDR<0.05)",
+                             p < 0.05 & lfc < 0  ~ "Down (FDR<0.05)",
+                             TRUE                    ~ "NS")
+           ) |>
+    ungroup() |>
+    mutate(
+           label2_class = factor(
+                                  label2_class,
+                                  levels = sort(unique(ancombc2_label2_long$label2_class))  # set your order
+           )) |>
+    filter(taxon %in% ancombc2_label2_taxa$taxon) |>
+    left_join(ancombc2_label2_taxa)
+
+# for labels keep the top and tail of each sig category
+top_up <- ancombc2_label2_long_g %>%
+    filter(sig == "Up (FDR<0.05)") %>%
+    group_by(label2_class) %>%
+    arrange(p, desc(abs(lfc)), .by_group = TRUE) %>%
+    slice_head(n = 10) %>%
+    ungroup()
+
+# and tail
+tail_down <- ancombc2_label2_long_g %>%
+    filter(sig == "Down (FDR<0.05)") %>%
+    group_by(label2_class) %>%
+    arrange(logp, sort(lfc), .by_group = TRUE) %>%
+    slice_tail(n = 10) %>%   # take the “tail” 10 within the ordered list
+    ungroup()
+
+label_data_label2 <- bind_rows(top_up,tail_down)
+
+# volcano plot
+ancombc2_label2_g <- ggplot() +
+    geom_point(ancombc2_label2_long_g, mapping = aes(x = lfc,
+                                              y = logp,
+                                              color=sig,
+                                              shape = sig,
+                                              size = n_samples), alpha = 0.7) +
+    geom_vline(xintercept = c(-0.5, 0.5), linetype = "dashed") +  # LFC guide
+    geom_hline(yintercept = -log10(0.05), linetype = "dashed") +  # raw p=0.05 guide
+    geom_text_repel(
+                    data = label_data_label2,
+                    aes(x = lfc, y = logp,
+                        label = taxon, color = sig),
+                    size = 2.5,
+                    show.legend = FALSE,
+                    force = 1,                # increase pushing force a bit
+                    max.overlaps = 40,        # allow ggrepel to drop labels if needed (lower = stricter)
+                    box.padding = 0.6,
+                    point.padding = 0.25,
+                    min.segment.length = 0,
+                    segment.alpha = 0.5,
+                    seed = 123                # reproducible placement
+                    ) +
+    facet_wrap(~ label2_class, nrow = 3, scales = "free_y") +
+    scale_color_manual(
+                       values = c(
+                                  "Up (FDR<0.05)" = "forestgreen",   #
+                                  "Down (FDR<0.05)" = "#440154", # 
+                                  "NS" = "grey70"),
+                       guide="legend") +
+    scale_shape_manual(
+                       values = c(
+                                  "Up (FDR<0.05)" = 16,  # filled circle
+                                  "Down (FDR<0.05)" = 17, # triangle
+                                  "NS" = 1               # open circle
+                                  ),
+                       guide = "legend"
+                       ) +
+    scale_size_continuous(
+                           range = c(0.8, 3.5),                   # smaller overall point size range
+                           breaks = c(10, 20, 40, 80, 130),      # more granularity in legend
+                           guide = guide_legend(
+                                                title = "# samples",
+                                                title.position = "left",
+                                                override.aes = list(shape = 16),
+                                                keyheight = unit(3, "mm"),           # smaller legend keys
+                                                keywidth = unit(3, "mm"),
+                                                label.position = "right")
+                           ) +
+    guides(
+           color = guide_legend(title = "Significance", override.aes = list(shape = c(16, 17, 1))),
+           shape = "none"  # hide the second legend
+           ) +
+    labs(
+         x = "Log fold-change (lfc)",
+         y = expression(-log[10](p)),
+         shape = NULL,
+         #title = "Volcano plots by aridity class",
+         size = "# samples"
+         ) +
+    theme_bw() +
+    theme(
+          panel.grid = element_blank(),
+          strip.background = element_rect(fill = NA),
+          legend.position = "bottom")
+
+ggsave("figures/community_diffential_label2_class.png", 
+       plot=ancombc2_label2_g, 
+       height = 20, 
+       width = 30,
+       dpi = 300, 
+       units="cm",
+       device="png")
+
+# ------------------ Label3 ------------------#
+ancombc2_label3_class <- readRDS("results/ancombc2/ancombc2_label3_results.RDS")
+
+# keep only results
+ancombc2_label3_r <- ancombc2_label3_class$res
+
+# feature table summary 
+ancombc2_label3_f <- ancombc2_label3_class$feature_table 
+
+ancombc2_label3_taxa <- ancombc2_label3_f |>
+    as.data.frame() |>
+    rownames_to_column(var="taxon") |>
+    as_tibble() |>
+    mutate(reads = rowSums(across(where(is.numeric)), na.rm = TRUE)) |>
+    mutate(n_samples = rowSums(across(starts_with("ER")) > 0, na.rm = TRUE)) |>
+    dplyr::select(taxon,reads,n_samples) |>
+    filter(reads>100 , taxon!="Chloroplast")
+
+# transform to long format
+# note that ancombc2 uses one class as baseline. here is Dry sub-humid
+ancombc2_label3_long <- ancombc2_label3_r %>%
+    dplyr::select(taxon, starts_with("lfc_"), starts_with("p_")) %>%
+    pivot_longer(
+                 cols = -taxon,
+                 names_to = c(".value", "LABEL3"),
+                 names_pattern = "(lfc|p)_(?:LABEL3)?(.*)"
+                 )  %>%
+    mutate(
+           label3_class = ifelse(LABEL3 == "(Intercept)","Beaches, dunes, sands", LABEL3)
+    )
+
+# data preparation for plot
+ancombc2_label3_long_g <- ancombc2_label3_long |>
+    group_by(label3_class) |>
+    mutate(
+           logp  = -log10(pmax(p, .Machine$double.xmin)),  # avoid -Inf
+           sig   = case_when(
+                             p < 0.05 & lfc > 0  ~ "Up (FDR<0.05)",
+                             p < 0.05 & lfc < 0  ~ "Down (FDR<0.05)",
+                             TRUE                    ~ "NS")
+           ) |>
+    ungroup() |>
+    mutate(
+           label3_class = factor(
+                                  label3_class,
+                                  levels = sort(unique(ancombc2_label3_long$label3_class))  # set your order
+           )) |>
+    filter(taxon %in% ancombc2_label3_taxa$taxon) |>
+    left_join(ancombc2_label3_taxa)
+
+# for labels keep the top and tail of each sig category
+top_up <- ancombc2_label3_long_g %>%
+    filter(sig == "Up (FDR<0.05)") %>%
+    group_by(label3_class) %>%
+    arrange(p, desc(abs(lfc)), .by_group = TRUE) %>%
+    slice_head(n = 10) %>%
+    ungroup()
+
+# and tail
+tail_down <- ancombc2_label3_long_g %>%
+    filter(sig == "Down (FDR<0.05)") %>%
+    group_by(label3_class) %>%
+    arrange(logp, sort(lfc), .by_group = TRUE) %>%
+    slice_tail(n = 10) %>%   # take the “tail” 10 within the ordered list
+    ungroup()
+
+label_data_label3 <- bind_rows(top_up,tail_down)
+
+# volcano plot
+ancombc2_label3_g <- ggplot() +
+    geom_point(ancombc2_label3_long_g, mapping = aes(x = lfc,
+                                              y = logp,
+                                              color=sig,
+                                              shape = sig,
+                                              size = n_samples), alpha = 0.7) +
+    geom_vline(xintercept = c(-0.5, 0.5), linetype = "dashed") +  # LFC guide
+    geom_hline(yintercept = -log10(0.05), linetype = "dashed") +  # raw p=0.05 guide
+    geom_text_repel(
+                    data = label_data_label3,
+                    aes(x = lfc, y = logp,
+                        label = taxon, color = sig),
+                    size = 2.5,
+                    show.legend = FALSE,
+                    force = 1,                # increase pushing force a bit
+                    max.overlaps = 40,        # allow ggrepel to drop labels if needed (lower = stricter)
+                    box.padding = 0.6,
+                    point.padding = 0.25,
+                    min.segment.length = 0,
+                    segment.alpha = 0.5,
+                    seed = 123                # reproducible placement
+                    ) +
+    facet_wrap(~ label3_class, nrow = 5, scales = "free_y") +
+    scale_color_manual(
+                       values = c(
+                                  "Up (FDR<0.05)" = "#D55E00",   # orange-red
+                                  "Down (FDR<0.05)" = "#0072B2", # blue
+                                  "NS" = "grey70"),
+                       guide="legend") +
+    scale_shape_manual(
+                       values = c(
+                                  "Up (FDR<0.05)" = 16,  # filled circle
+                                  "Down (FDR<0.05)" = 17, # triangle
+                                  "NS" = 1               # open circle
+                                  ),
+                       guide = "legend"
+                       ) +
+    scale_size_continuous(
+                           range = c(0.8, 3.5),                   # smaller overall point size range
+                           breaks = c(10, 20, 40, 80, 130),      # more granularity in legend
+                           guide = guide_legend(
+                                                title = "# samples",
+                                                title.position = "left",
+                                                override.aes = list(shape = 16),
+                                                keyheight = unit(3, "mm"),           # smaller legend keys
+                                                keywidth = unit(3, "mm"),
+                                                label.position = "right")
+                           ) +
+    guides(
+           color = guide_legend(title = "Significance", override.aes = list(shape = c(16, 17, 1))),
+           shape = "none"  # hide the second legend
+           ) +
+    labs(
+         x = "Log fold-change (lfc)",
+         y = expression(-log[10](p)),
+         shape = NULL,
+         #title = "Volcano plots by aridity class",
+         size = "# samples"
+         ) +
+    theme_bw() +
+    theme(
+          panel.grid = element_blank(),
+          strip.background = element_rect(fill = NA),
+          legend.position = "bottom")
+
+ggsave("figures/community_diffential_label3_class.png", 
+       plot=ancombc2_label3_g, 
+       height = 30, 
+       width = 35,
+       dpi = 300, 
+       units="cm",
+       device="png")
+
+
+# ------------------ geology ------------------#
+
+ancombc2_geology_class <- readRDS("results/ancombc2/ancombc2_geology_results.RDS")
+
+# keep only results
+ancombc2_geology_r <- ancombc2_geology_class$res
+
+# feature table summary 
+ancombc2_geology_f <- ancombc2_geology_class$feature_table 
+
+ancombc2_geology_taxa <- ancombc2_geology_f |>
+    as.data.frame() |>
+    rownames_to_column(var="taxon") |>
+    as_tibble() |>
+    mutate(reads = rowSums(across(where(is.numeric)), na.rm = TRUE)) |>
+    mutate(n_samples = rowSums(across(starts_with("ER")) > 0, na.rm = TRUE)) |>
+    dplyr::select(taxon,reads,n_samples) |>
+    filter(reads>100 , taxon!="Chloroplast")
+
+# transform to long format
+# note that ancombc2 uses one class as baseline. here is Dry sub-humid
+ancombc2_geology_long <- ancombc2_geology_r %>%
+    dplyr::select(taxon, starts_with("lfc_"), starts_with("p_")) %>%
+    pivot_longer(
+                 cols = -taxon,
+                 names_to = c(".value", "geology_na"),
+                 names_pattern = "(lfc|p)_(?:geology_na)?(.*)"
+                 ) %>%
+    mutate(
+           geology_class = ifelse(geology_na == "(Intercept)","f", geology_na)
+    ) %>%
+    filter(geology_class != "total_nitrogen")
+
+# data preparation for plot
+ancombc2_geology_long_g <- ancombc2_geology_long |>
+    group_by(geology_class) |>
+    mutate(
+           logp  = -log10(pmax(p, .Machine$double.xmin)),  # avoid -Inf
+           sig   = case_when(
+                             p < 0.05 & lfc > 0  ~ "Up (FDR<0.05)",
+                             p < 0.05 & lfc < 0  ~ "Down (FDR<0.05)",
+                             TRUE                    ~ "NS")
+           ) |>
+    ungroup() |>
+    mutate(
+           geology_class = factor(
+                                  geology_class,
+                                  levels = sort(unique(ancombc2_geology_long$geology_class))  # set your order
+           )) |>
+    filter(taxon %in% ancombc2_geology_taxa$taxon) |>
+    left_join(ancombc2_geology_taxa)
+
+# for labels keep the top and tail of each sig category
+top_up <- ancombc2_geology_long_g %>%
+    filter(sig == "Up (FDR<0.05)") %>%
+    group_by(geology_class) %>%
+    arrange(p, desc(abs(lfc)), .by_group = TRUE) %>%
+    slice_head(n = 10) %>%
+    ungroup()
+
+# and tail
+tail_down <- ancombc2_geology_long_g %>%
+    filter(sig == "Down (FDR<0.05)") %>%
+    group_by(geology_class) %>%
+    arrange(logp, sort(lfc), .by_group = TRUE) %>%
+    slice_tail(n = 10) %>%   # take the “tail” 10 within the ordered list
+    ungroup()
+
+label_data_geology <- bind_rows(top_up,tail_down)
+
+# volcano plot
+ancombc2_geology_g <- ggplot() +
+    geom_point(ancombc2_geology_long_g, mapping = aes(x = lfc,
+                                              y = logp,
+                                              color=sig,
+                                              shape = sig,
+                                              size = n_samples), alpha = 0.7) +
+    geom_vline(xintercept = c(-0.5, 0.5), linetype = "dashed") +  # LFC guide
+    geom_hline(yintercept = -log10(0.05), linetype = "dashed") +  # raw p=0.05 guide
+    geom_text_repel(
+                    data = label_data_geology,
+                    aes(x = lfc, y = logp,
+                        label = taxon, color = sig),
+                    size = 2.5,
+                    show.legend = FALSE,
+                    force = 1,                # increase pushing force a bit
+                    max.overlaps = 40,        # allow ggrepel to drop labels if needed (lower = stricter)
+                    box.padding = 0.6,
+                    point.padding = 0.25,
+                    min.segment.length = 0,
+                    segment.alpha = 0.5,
+                    seed = 123                # reproducible placement
+                    ) +
+    facet_wrap(~ geology_class, nrow = 3, scales = "free_y") +
+    scale_color_manual(
+                       values = c(
+                                  "Up (FDR<0.05)" = "#D55E00",   # orange-red
+                                  "Down (FDR<0.05)" = "#0072B2", # blue
+                                  "NS" = "grey70"),
+                       guide="legend") +
+    scale_shape_manual(
+                       values = c(
+                                  "Up (FDR<0.05)" = 16,  # filled circle
+                                  "Down (FDR<0.05)" = 17, # triangle
+                                  "NS" = 1               # open circle
+                                  ),
+                       guide = "legend"
+                       ) +
+    scale_size_continuous(
+                           range = c(0.8, 3.5),                   # smaller overall point size range
+                           breaks = c(10, 20, 40, 80, 130),      # more granularity in legend
+                           guide = guide_legend(
+                                                title = "# samples",
+                                                title.position = "left",
+                                                override.aes = list(shape = 16),
+                                                keyheight = unit(3, "mm"),           # smaller legend keys
+                                                keywidth = unit(3, "mm"),
+                                                label.position = "right")
+                           ) +
+    guides(
+           color = guide_legend(title = "Significance", override.aes = list(shape = c(16, 17, 1))),
+           shape = "none"  # hide the second legend
+           ) +
+    labs(
+         x = "Log fold-change (lfc)",
+         y = expression(-log[10](p)),
+         shape = NULL,
+         #title = "Volcano plots by aridity class",
+         size = "# samples"
+         ) +
+    theme_bw() +
+    theme(
+          panel.grid = element_blank(),
+          strip.background = element_rect(fill = NA),
+          legend.position = "bottom")
+
+ggsave("figures/community_diffential_geology_class.png", 
+       plot=ancombc2_geology_g, 
+       height = 20, 
+       width = 30,
+       dpi = 300, 
+       units="cm",
+       device="png")
+
+
+figure_6 <- (
+  ancombc2_label2_g / ancombc2_esa_g +
+    plot_layout(heights = c(1, 1), guides = "collect") +   
+    plot_annotation(tag_levels = 'A')
+) &
+  theme(
+    plot.tag = element_text(size = 22),
+    plot.background = element_rect(fill = "white", colour = NA),
+    legend.position = "bottom"   
+  )
+
+
+ggsave("figures/fig_isd_differential_abundance.png", 
+       plot=figure_6, 
+       height = 30, 
+       width = 30,
+       dpi = 600, 
+       units="cm",
+       device="png")
+
+
+############################## 5. Functional profiles ############################
 ### function
 print("4. Functional profiles")
 clr <- function(x, na.rm = FALSE) {
@@ -2293,6 +3381,9 @@ ggsave("figures/faprotax_nitr_box.png",
        units="cm")
 
 
+
+
+
 ####################### faprotax maps ########################
 faprotax_functions <- unique(faprotax_l$group)
 
@@ -2340,5 +3431,68 @@ for (fun in faprotax_functions){
            device="png")
 }
 
+
+faprotax_loc <- faprotax_l %>%
+    filter(group %in% c("human_pathogens_all", "plant_pathogen","plastic_degradation")) %>%
+    left_join(locations_spatial, by=c("ENA_RUN"="ENA_RUN"))
+
+faprotax_l_4<- faprotax_loc %>% filter(value > 0.005)
+
+
+crete_function <- ggplot() +
+    geom_sf(crete_shp, mapping=aes()) +
+    geom_point(faprotax_l_4,
+            mapping=aes(x=longitude, y=latitude, color=group, size=value),
+            alpha=0.5,
+            show.legend=T) +
+    geom_text_repel(
+                    data = faprotax_l_4,
+                    aes(x = longitude, y = latitude,
+                        label = ENA_RUN, color = group),
+                    size = 3,
+                    show.legend = FALSE,
+                    force = 1,                # increase pushing force a bit
+                    max.overlaps = 40,        # allow ggrepel to drop labels if needed (lower = stricter)
+                    box.padding = 0.6,
+                    point.padding = 0.25,
+                    min.segment.length = 0,
+                    segment.alpha = 0.8,
+                    seed = 123                # reproducible placement
+                    ) +
+    scale_color_manual(values=c( "#D55E00" , "forestgreen"))+
+    guides(color= guide_legend("Relative abundance"), size=guide_legend("Relative abundance"))+
+    theme_bw() +
+    theme(axis.title=element_blank(),
+          panel.border = element_blank(),
+          panel.grid.major = element_blank(), #remove major gridlines
+          panel.grid.minor = element_blank(), #remove minor gridlines
+          line = element_blank(),
+          axis.text=element_blank(),
+          legend.text=element_text(size=5),
+          legend.title = element_text(size=5),
+          legend.position = "right")
+
+ggsave("figures/map_faprotax_health.png",
+       plot=crete_function,
+       height = 10,
+       width = 20,
+       dpi = 300,
+       units="cm",
+       device="png")
+
+
+figure_5a <- (kruskal_g | permanova_g ) / crete_function +
+  plot_layout(heights = c(1,0.8)) +
+  plot_annotation(tag_levels = 'A') &
+  theme(plot.tag = element_text(size = 18),
+        plot.background = element_rect(fill = "white", colour = NA))
+
+ggsave("figures/fig_isd_community_stats.png", 
+       plot=figure_5a, 
+       height = 20, 
+       width = 25,
+       dpi = 600, 
+       units="cm",
+       device="png")
 
 print("all figures were generated")

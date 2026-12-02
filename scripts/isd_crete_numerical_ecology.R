@@ -2,7 +2,7 @@
 
 ###############################################################################
 # script name: isd_crete_numerical_ecology.R
-# developed by: Savvas Paragkamian, Johanna Holms
+# developed by: Savvas Paragkamian, Johanna Holm
 # framework: ISD Crete
 ###############################################################################
 # GOAL:
@@ -20,14 +20,19 @@
 #library(phyloseq)
 source("scripts/functions.R")
 library(vegan)
+library(sf)
+library(terra)
 library(ape)
 library(dplyr)
 library(tibble)
+library(purrr)
+library(broom)
 library(readr)
 library(magrittr)
 library(tidyr)
 library(ggplot2)
 library(dendextend) 
+library(rstatix)
 
 ################################## Load data ##################################
 crete_biodiversity <- read_delim("results/crete_biodiversity_asv.tsv",delim="\t")
@@ -37,17 +42,9 @@ community_matrix <- readRDS("results/community_matrix.RDS")
 asv_metadata <- read_delim("results/asv_metadata.tsv", delim="\t")
 
 # Metadata
-
-master_metadata_old <- read.delim("Crete/Composite_MetaData_from_master.csv", sep=",")
-
 metadata <- read_delim("results/sample_metadata.tsv", delim="\t")
 
-# differences of old and new data
-
-master_metadata_old$team_site_location_id[which(!(master_metadata_old$team_site_location_id %in% metadata$source_material_identifiers))]
-
 ######
-###
 metadata <- metadata %>% filter(ENA_RUN %in% rownames(community_matrix))
 
 ### 
@@ -165,7 +162,6 @@ pcoa_bray_m <- pcoa_bray$vectors %>% as.data.frame() %>% rownames_to_column("ENA
 
 write_delim(pcoa_bray_m,"results/ordination_pcoa_bray_sites.tsv", delim="\t")
 
-
 ####################### nMDS #########################
 print("starting nMDS")
 nmds_isd <- vegan::metaMDS(community_matrix,
@@ -179,9 +175,10 @@ env_isd <- metadata %>%
     column_to_rownames(var="ENA_RUN")# %>%
 
 print("starting envfit")
-envfit_isd <- envfit(nmds_isd, env_isd, permutations = 999, na.rm=T) 
-env_scores_isd <- as.data.frame(scores(envfit_isd, display = "vectors"))
-write_delim(env_scores_isd,"results/env_scores_isd.tsv", delim="\t")
+
+#envfit_isd <- envfit(nmds_isd, env_isd, permutations = 999, na.rm=T) 
+#env_scores_isd <- as.data.frame(scores(envfit_isd, display = "vectors"))
+#write_delim(env_scores_isd,"results/env_scores_isd.tsv", delim="\t")
 
 # plotting
 png(file="figures/ordination_nmds_stressplot.png",
@@ -245,6 +242,7 @@ write_delim(nmds_isd_sites,"results/nmds_isd_sites.tsv", delim="\t")
 # performs the UMAP algorithm
 ################################# statistics ##########################
 
+print("starting umap")
 umap_isd_sites <- read_delim("results/umap_samples_2.tsv", delim="\t")
 #umap_isd_sites_k1 <- read_delim("results/umap_samples_1.tsv", delim="\t")
 #colnames(umap_isd_sites_k1) <- c("id", "UCIE")
@@ -258,80 +256,171 @@ metadata$elevation_bin <- factor(metadata$elevation_bin,
                         levels=unique(metadata$elevation_bin)[order(sort(unique(metadata$elevation_bin)))])
 
 ############################# Statistics ###############################
-##### regression
-## diversity
-cor.test(metadata$shannon, metadata$total_nitrogen)
-cor.test(metadata$shannon, metadata$carbon_nitrogen_ratio) 
 
-cor.test(metadata$shannon, metadata$elevation)
-cor.test(metadata$shannon, metadata$water_content) 
+#################################################################
+#-------------------- numerical variables ---------------------#
+#################################################################
 
-gradient_scatterplot(metadata, "total_organic_carbon","shannon", "elevation_bin") 
+numerical <- c("dem_crete",
+               "aridity",
+                "bio_1" , 
+                "bio_12",
+                "bio_13",
+                "bio_14",
+                "bio_15",
+                "bio_16",
+                "bio_17",
+                "bio_18",
+                "bio_19",
+                "bio_2",
+                "bio_3",
+                "bio_4",
+                "bio_5",
+                "bio_6",
+                "bio_7",
+                "bio_8",
+                "bio_9")
 
-####### Drivers numerical
-cor.test(metadata$shannon, metadata$total_nitrogen)
-cor.test(metadata$shannon, metadata$total_organic_carbon)
-cor.test(metadata$shannon, metadata$carbon_nitrogen_ratio)
-cor.test(metadata$shannon, metadata$water_content)
-cor.test(metadata$shannon, metadata$elevation)
-cor.test(metadata$shannon, metadata$aridity)
-cor.test(metadata$shannon, metadata$bio_1)
-cor.test(metadata$shannon, metadata$bio_12)
+numerical_p <- c("dem_crete",
+               "aridity",
+                "bio_1" , 
+                "bio_12")
 
-cor.test(metadata$shannon, metadata$UMAP1)
 
-lm_s <- lm(metadata$shannon ~ metadata$bio_1 + metadata$geology_na+ metadata$total_organic_carbon)
-summary(lm_s)
-anova(lm_s)
+#################################################################
+#-------------------- categorical variables ---------------------#
+#################################################################
 
-### drivers of major axis of ordination
-# first axis
-lm_o <- lm(metadata$UMAP1 ~ metadata$bio_1 + metadata$total_organic_carbon  + metadata$geology_na)
-summary(lm_o)
-anova(lm_o)
-cor.test(metadata$UMAP1, metadata$bio_1)
-gradient_scatterplot(metadata, "bio_1","UMAP1", "none") 
-gradient_scatterplot(metadata, "bio_12","UMAP1", "none") 
-gradient_scatterplot(metadata, "total_organic_carbon","UMAP1", "none") 
-gradient_scatterplot(metadata, "total_nitrogen","UMAP1", "none") 
-cor.test(metadata$UMAP1, metadata$bio_12)
-cor.test(metadata$UMAP1, metadata$total_organic_carbon)
-cor.test(metadata$UMAP1, metadata$total_nitrogen)
-kruskal.test(UMAP1 ~ LABEL3, data = metadata)  
-kruskal.test(UMAP1 ~ geology_na, data = metadata)  
+# colnames of the different map layers
+mapclasses <- c("elevation_bin",
+             "LABEL2",
+             "LABEL3",
+             "geology_na",
+             "HWSD2_value",
+             "ESA_12CL",
+             "aridity_class",
+             "hilda_name",
+             "erosion_g2",
+             "protection_status")
 
-boxplot_single(metadata, "UMAP1", "geology_na", "bio_1")
-# second axis
-lm_o2 <- lm(metadata$UMAP2 ~ metadata$total_organic_carbon + metadata$water_content)
-summary(lm_o2)
-anova(lm_o2)
-kruskal.test(UMAP2 ~ geology_na, data = metadata)
-kruskal.test(UMAP2 ~ elevation_bin, data = metadata)
-kruskal.test(UMAP2 ~ geology_na, data = metadata)
-kruskal.test(UMAP2 ~ LABEL3, data = metadata)  
-cor.test(metadata$UMAP2, metadata$total_organic_carbon)
-cor.test(metadata$UMAP2, metadata$total_nitrogen)
-cor.test(metadata$UMAP2, metadata$water_content)
-gradient_scatterplot(metadata, "water_content","UMAP2", "none") 
-gradient_scatterplot(metadata, "total_nitrogen","UMAP2", "none") 
-gradient_scatterplot(metadata, "total_organic_carbon","UMAP2", "none") 
-boxplot_single(metadata, "UMAP2","LABEL3", "total_organic_carbon")
-####### Drivers categorical
-kruskal.test(shannon ~ vegetation_zone, data = metadata)
-kruskal.test(shannon ~ elevation_bin, data = metadata)
-kruskal.test(shannon ~ aridity_class, data = metadata)
-kruskal.test(shannon ~ LABEL2, data = metadata)
-kruskal.test(shannon ~ LABEL3, data = metadata)
-pairwise.wilcox.test(metadata$shannon, metadata$LABEL3, p.adjust.method="BH")
+# colnames of the microbiome metrics
+variables <- c(
+               "shannon",
+               "S.chao1",
+               "Axis.1",
+               "Axis.2",
+               "UMAP1",
+               "UMAP2",
+               "NMDS1",
+               "NMDS2"
+)
 
-kruskal.test(shannon ~ geology_na, data = metadata)
-pairwise.wilcox.test(metadata$shannon, metadata$geology_na, p.adjust.method="BH")
+# Run all Kruskal–Wallis tests
+kw_results <- expand.grid(variable = variables, factor = mapclasses) %>% # create all possible combinations
+    mutate(
+           result = map2(variable, factor, ~ {
+                             formula <- as.formula(paste(.x, "~", .y))
+                             test <- try(kruskal.test(formula, data = metadata), silent = TRUE)
+                             if (inherits(test, "try-error")) return(NULL)
+                             broom::tidy(test)})) %>% 
+    tidyr::unnest(result)
+
+
+# Adjust p-values across all tests (BH), transform to -log10
+kw_hm <- kw_results |>
+    mutate(
+           p_adj = p.adjust(p.value, method = "BH"),
+           logp  = -log10(p_adj),
+           sig   = case_when(
+                             p_adj < 0.001 ~ "***",
+                             p_adj < 0.01  ~ "**",
+                             p_adj < 0.05  ~ "*",
+                             TRUE          ~ ""
+           ))
+
+write_delim(kw_hm, "results/stats_maps_kw.tsv", delim="\t")
+
+##################### Run all PERMANOVA tests ###################
+# bray <- vegdist(comm, method = "bray")
+#
+idx <- which(!is.na(metadata$erosion_g2))
+bc_sub <- as.dist(as.matrix(bray)[idx, idx])   # convert to matrix, subset rows+cols, back to dist
+meta_sub <- metadata[idx, , drop = FALSE]
+
+erosion_p <- adonis2(bc_sub ~ erosion_g2, data=meta_sub, permutations = 9999, by = "margin")
+
+erosion_t <- as_tibble(erosion_p, rownames = "term") |>
+        filter(term == "erosion_g2") |>
+        transmute(
+          factor    = "erosion_g2",
+          Df        = Df,
+          F         = `F`,
+          R2        = R2,
+          p.value   = `Pr(>F)`
+        ) |>
+        mutate(mapclass="erosion_g2")
+
+# permanova in numerical
+permanova_results_n <- tibble(mapclass = numerical_p) %>%
+  mutate(
+    res = map(mapclass, ~ {
+      fml <- as.formula(paste0("bray ~ ", .x))
+      fit <- adonis2(fml, data = metadata, permutations = 9999, by = "margin")
+      as_tibble(fit, rownames = "term") |>
+        filter(term == .x) |>
+        transmute(
+          factor    = .x,
+          Df        = Df,
+          F         = `F`,
+          R2        = R2,
+          p.value   = `Pr(>F)`
+        )
+    })
+  ) %>%
+  unnest(res) 
+
+
+
+
+# erosion has NA so i have to handle it differently
+mapclasses_p <- mapclasses[mapclasses != "erosion_g2"]
+
+permanova_results <- tibble(mapclass = mapclasses_p) %>%
+  mutate(
+    res = map(mapclass, ~ {
+      fml <- as.formula(paste0("bray ~ ", .x))
+      fit <- adonis2(fml, data = metadata, permutations = 9999, by = "margin")
+      as_tibble(fit, rownames = "term") |>
+        filter(term == .x) |>
+        transmute(
+          factor    = .x,
+          Df        = Df,
+          F         = `F`,
+          R2        = R2,
+          p.value   = `Pr(>F)`
+        )
+    })
+  ) %>%
+  unnest(res) %>%
+  bind_rows(erosion_t) %>%
+  bind_rows(permanova_results_n) %>%
+  mutate(
+    p_adj = p.adjust(p.value, method = "BH"),
+    logp  = -log10(p_adj),
+    sig   = case_when(
+      p_adj < 0.001 ~ "***",
+      p_adj < 0.01  ~ "**",
+      p_adj < 0.05  ~ "*",
+      TRUE          ~ ""
+    )
+  ) %>%
+  arrange(p_adj)
+
+write_delim(permanova_results, "results/stats_permanova_results.tsv", delim="\t")
 
 ########### community dissimilarity tests #############
 # calculate the bray dissimilatiry
-bray <- vegdist(community_matrix)
 
-# geology
 
 # multivariate dispersion (variance) for a group of samples is to calculate
 # the average distance of group members to the group centroid or spatial
@@ -363,7 +452,6 @@ png("figures/community_betadisper_geology.png",
     height=40,
     unit="cm")
 plot(mod.HSD)
-
 dev.off()
 
 # total nitrogen
@@ -451,18 +539,278 @@ plot(mod.HSD)
 dev.off()
 
 
-#### permanova
+########################################################################
+###########------- Spatial Summary Table ------------- #################
+########################################################################
 
-#adonis_elevation <- adonis2(community_matrix ~ elevation_bin, data=metadata_f, permutations=99)
+print("spatial summary table")
+##  load map data
+crete_shp <- sf::st_read("spatial_data/crete/crete.shp")
 
-adonis_multiple <- adonis2(community_matrix ~ bio_1*bio_12*elevation_bin*total_nitrogen*geology_na*LABEL3*carbon_nitrogen_ratio,
-                           data=metadata,
-                           permutations=999)
+crete_area <- data.frame(name="Crete",
+                         area=sum(units::set_units(st_area(crete_shp), km^2)),map="GDAM")
+# ---------------------------#
+### protected areas
+# ---------------------------#
+wdpa_crete <- sf::st_read("spatial_data/wdpa_crete/wdpa_crete.shp") |>
+    mutate(DESIG_ENG = gsub("Wildlife Refugee", "Wildlife Refuge", DESIG_ENG))
 
+wdpa_crete_wildlife <- wdpa_crete |>
+    filter(DESIG_ENG=="Wildlife Refuge")
+
+wdpa_crete$area <- units::set_units(st_area(wdpa_crete),km^2)
+
+wdpa_crete_all <- data.frame(name="total protected", 
+                             area=sum(wdpa_crete$area))
+
+wdpa_crete_combine <- st_union(wdpa_crete) %>%
+    st_make_valid() %>%
+    st_as_sf() %>%
+    filter(st_geometry_type(.) %in% c("MULTIPOLYGON"))
+
+wdpa_crete_combine_area <- data.frame(name="total protected (no overlap)",
+                                      area=sum(units::set_units(st_area(wdpa_crete_combine), km^2)))
+
+
+protected_area <- wdpa_crete |> 
+    group_by(DESIG_ENG) |>
+    summarise(area=sum(area)) |>
+    st_drop_geometry() |>
+    dplyr::rename("name"="DESIG_ENG") |>
+    bind_rows(wdpa_crete_all, wdpa_crete_combine_area) |>
+    arrange(area) |>
+    mutate(area=round(area,2)) |>
+    mutate(map="wdpa")
+
+# ---------------------------#
+# Corine Land Cover Label2
+# ---------------------------#
+
+clc_crete_shp <- st_read("spatial_data/clc_crete_shp/clc_crete_shp.shp")
+
+clc_crete_shp$area <- units::set_units(st_area(clc_crete_shp),km^2)
+
+clc_crete_shp_area <- clc_crete_shp |>
+    st_drop_geometry() |>
+    group_by(LABEL2) |>
+    summarise(area=sum(area)) |>
+    dplyr::rename("name"="LABEL2") |>
+    mutate(map="CLC")
+
+# ---------------------------#
+# geology #
+# ---------------------------#
+crete_geology <- st_read("spatial_data/crete_geology/crete_geology.shp") |>
+    st_make_valid()
+
+geol_df <- data.frame(
+  symbol = c(
+    "J-E",
+    "K-E",
+    "K.k",
+    "K.m",
+    "Mk",
+    "Mm.I",
+    "Ph-T",
+    "Q.al",
+    "T.br",
+    "f",
+    "fo",
+    "ft",
+    "o"
+  ),
+  name = c(
+    "Plattenkalk",
+    "Limestone of Pindos",
+    "Limestone of Tripolis",
+    "Carbonaceous Allochthonous",
+    "Neogenic",
+    "Neogenic",
+    "Phyllites - Chalazites",
+    "Quaternary alluvium",
+    "Limestone of Tripolis",
+    "Schale",
+    "Schale of Pindos",
+    "Flysch of Tripolis",
+    "Ophiolite Complex Allochthonous"
+  ),
+  stringsAsFactors = FALSE
+)
+# area calculation
+crete_geology$area <- units::set_units(st_area(crete_geology),km^2)
+
+crete_geology_area <- crete_geology |>
+    st_drop_geometry() |>
+    group_by(geology_na) |>
+    summarise(area=sum(area)) |>
+    #left_join(geol_df,by=c("geology_na"="symbol")) |>
+    na.omit() |>
+    mutate(name=geology_na) |>
+    #mutate(name=paste0(name," (",geology_na,")")) |>
+    dplyr::select(-geology_na) |>
+    mutate(map="Geology")
+
+# ---------------------------#
+# hilda 1976 - 2016
+# ---------------------------#
+
+hilda <- rast("spatial_data/hilda_1976_2016/hilda_1976_2016.tif")
+# make 0 as NA 
+hilda[hilda == 0] <- NA
+# the size of each cell
+hilda_a <- cellSize(hilda, unit="km")
+# calculation per category
+hilda_area <- zonal(hilda_a, hilda, fun="sum", na.rm=F)
+
+hilda_id_names <- read_delim("spatial_data/hilda_1976_2016/hilda_transitions_names.tsv", delim="\t")
+
+hilda_area <- hilda_area |>
+    left_join(hilda_id_names, by=c("lyr.1"="hilda_id")) |>
+    dplyr::select(-lyr.1) |>
+    mutate(area=round(units::set_units(area,km^2),digits=0)) |>
+    mutate(map="Hilda+ 1976-2016") |>
+    rename("name"="hilda_name")
+
+# ---------------------------#
+# raster global aridity index
+# ---------------------------#
+aridity_crete <- rast("spatial_data/crete_aridity_index.tif")
+aridity_crete[aridity_crete[] == 0 ] = NA
+
+# Define the breaks and labels
+brks <- c(0, 300, 2000, 5000, 6500, 9000)
+labs <- c("Hyper Arid", "Arid", "Semi-Arid", "Dry sub-humid", "Humid")
+
+# Reclassify using cut() through app()
+aridity_class <- app(aridity_crete, \(x)
+  cut(x,
+      breaks = brks,
+      include.lowest = TRUE,
+      right = FALSE,
+      labels = FALSE)
+)
+# make factor
+aridity_class <- as.factor(aridity_class)
+# add the labels
+levels(aridity_class) <- data.frame(ID = 1:length(labs), label = labs)
+
+# the size of each cell
+aridity_class_a <- cellSize(aridity_class, unit="km")
+# calculation per category
+aridity_class_area <- zonal(aridity_class_a, aridity_class, fun="sum", na.rm=F)
+
+aridity_class_area <- aridity_class_area |>
+    mutate(map="Aridity") |>
+    mutate(area=round(units::set_units(area,km^2),digits=0)) |>
+    rename("name"="label")
+
+# ---------------------------#
+# raster desertification and Environmental Sensitive Areas Index
+# ---------------------------#
+desertification_crete <- rast("spatial_data/crete_desertification_risk/esa3rdp_crete.tif")
+# the size of each cell
+desertification_crete_a <- cellSize(desertification_crete, unit="km")
+# calculation per category
+desertification_crete_area <- zonal(desertification_crete_a, desertification_crete, fun="sum", na.rm=F)
+
+desertification_crete_area <- desertification_crete_area |> 
+    mutate(map="Desertification") |>
+    mutate(area=round(units::set_units(area,km^2),digits=0)) |>
+    rename("name"="ESA_12CL")
+
+# ---------------------------#
+# soil erosion G2
+# ---------------------------#
+soil_erosion_g2 <- rast("spatial_data/crete_soil_erosion_g2.tif")
+# the size of each cell
+soil_erosion_g2_a <- cellSize(soil_erosion_g2, unit="km")
+# calculation per category
+g2_area <- zonal(soil_erosion_g2_a, soil_erosion_g2, fun="sum", na.rm=F)
+
+g2_area <- g2_area |>
+    mutate(map="Soil Erosion G2") |>
+    mutate(area=round(units::set_units(area,km^2),digits=0)) |>
+    rename("name"="crete_soil_erosion_g2")
+
+# ---------------------------#
+# harmonised world soil database v2
+# ---------------------------#
+hwsd2 <- rast("spatial_data/hwsd2_crete/hwsd2_crete.tif")
+# the size of each cell
+hwsd2_a <- cellSize(hwsd2, unit="km")
+# calculation per category
+hwsd2_area <- zonal(hwsd2_a, hwsd2, fun="sum", na.rm=F)
+
+# hswd metadata
+# with trimws the leading spaces are removed for the values.
+HWSD2_wrb4 <- read_delim("spatial_data/hwsd2_crete/HWSD2_D_WRB4.tsv", delim="\t") |>
+    mutate(VALUE=trimws(VALUE)) |>
+    distinct(VALUE, CODE) 
+
+HWSD2_SMU <- read_delim("spatial_data/hwsd2_crete/HWSD2_SMU.tsv", delim="\t") |>
+    distinct(HWSD2_SMU_ID, WRB4) |>
+    left_join(HWSD2_wrb4, by=c("WRB4"="CODE"))
+
+hwsd2_area <-hwsd2_area |>
+    left_join(HWSD2_SMU, by=c("HWSD2"="HWSD2_SMU_ID")) |>
+    mutate(area=round(units::set_units(area,km^2),digits=0)) |>
+    na.omit() |>
+    group_by(VALUE) |>
+    summarise(area=sum(area)) |>
+    mutate(map="HWSD2") |>
+    rename("name"="VALUE")
+
+###################### calculate summary ##################
+maps <- list(protected_area,
+             clc_crete_shp_area,
+             crete_geology_area,
+             hilda_area,
+             aridity_class_area,
+             desertification_crete_area,
+             g2_area,
+             hwsd2_area,
+             crete_area)
+
+maps_area <- bind_rows(maps)
+
+write_delim(maps_area, "results/maps_area_summary.tsv",delim="\t")
+
+###################### sample summary ##################
+classes <- c("LABEL2", "geology_na", "HWSD2_value","ESA_12CL", "aridity_class","hilda_name","erosion_g2","SPA","SAC","Wildlife_Refuge")
+
+classes_samples <- list()
+
+for (i in seq_along(classes)){
+    print(i)
+    classes_samples[[i]] <- metadata |> 
+        group_by(metadata[[classes[i]]]) |>
+        summarise(samples=n(),
+                  taxa_richness=sum(taxa),
+                  asv_richness=sum(asvs),
+                  mean_shannon=mean(shannon),
+                  sd_shannon=sd(shannon)) |>
+        na.omit()
+}
+
+samples_total <- do.call(rbind, classes_samples) 
+colnames(samples_total)[1] <- c("name")
+
+area_total <- maps_area |>
+    left_join(samples_total) |>
+    mutate(area=round(area, digits=1),
+           mean_shannon=round(mean_shannon, digits=2),
+           sd_shannon=round(sd_shannon, digits=2)) |>
+    mutate(across(everything(), ~ replace_na(.x, 0)))
+
+write_delim(area_total, "results/data_cube_summary_table.tsv", delim="\t")
+
+#area_total |> arrange(category, class, area) |> kbl() |> kable_styling(latex_options = "scale_down")
+
+print("finish")
 
 ############################## Community analysis ###########################
 ###################### Co-occurrence of samples and ASVs ####################
-print("starting co-occurrence")
+#print("starting co-occurrence")
 
 #biodiversity_m <- biodiversity_srs
 #biodiversity_m[biodiversity_m > 0 ] <- 1
@@ -474,48 +822,48 @@ print("starting co-occurrence")
 ## echo R_MAX_VSIZE=200Gb >> .Renviron
 
 #asv_cooccur <- biodiversity_m %*% t(biodiversity_m)
-community_matrix_m <- community_matrix
-community_matrix_m[community_matrix_m > 0] <- 1
-community_matrix_m <- as.matrix(community_matrix_m)
+#community_matrix_m <- community_matrix
+#community_matrix_m[community_matrix_m > 0] <- 1
+#community_matrix_m <- as.matrix(community_matrix_m)
 
-sample_cooccur <- community_matrix_m %*% t(community_matrix_m)
-taxa_cooccur <- t(community_matrix_m) %*% community_matrix_m
+#sample_cooccur <- community_matrix_m %*% t(community_matrix_m)
+#taxa_cooccur <- t(community_matrix_m) %*% community_matrix_m
 
-isSymmetric(taxa_cooccur) # is true so we can remove the lower triangle
-taxa_cooccur[lower.tri(taxa_cooccur)] <- NA
+#isSymmetric(taxa_cooccur) # is true so we can remove the lower triangle
+#taxa_cooccur[lower.tri(taxa_cooccur)] <- NA
 
-taxa_cooccur_l <- dist_long(taxa_cooccur,"cooccurrence") %>%
-    filter(rowname!=colname) %>%
-    na.omit()
+#taxa_cooccur_l <- dist_long(taxa_cooccur,"cooccurrence") %>%
+#    filter(rowname!=colname) %>%
+#    na.omit()
 
-write_delim(taxa_cooccur_l,"results/taxa_cooccur_l.tsv", delim="\t")
+#write_delim(taxa_cooccur_l,"results/taxa_cooccur_l.tsv", delim="\t")
 
-isSymmetric(sample_cooccur) # is true so we can remove the lower triangle
-sample_cooccur[lower.tri(sample_cooccur)] <- NA
+#isSymmetric(sample_cooccur) # is true so we can remove the lower triangle
+#sample_cooccur[lower.tri(sample_cooccur)] <- NA
 
-sample_cooccur_l <- dist_long(sample_cooccur,"cooccurrence") %>%
-    filter(rowname!=colname) %>%
-    na.omit() %>% 
-    left_join(bray_l,
-              by=c("rowname"="rowname", "colname"="colname")) %>%
-    left_join(jaccard_l,
-              by=c("rowname"="rowname", "colname"="colname")) %>%
-    left_join(aitchison_l,
-              by=c("rowname"="rowname", "colname"="colname"))
+#sample_cooccur_l <- dist_long(sample_cooccur,"cooccurrence") %>%
+#    filter(rowname!=colname) %>%
+#    na.omit() %>% 
+#    left_join(bray_l,
+#              by=c("rowname"="rowname", "colname"="colname")) %>%
+#    left_join(jaccard_l,
+#              by=c("rowname"="rowname", "colname"="colname")) %>%
+#    left_join(aitchison_l,
+#              by=c("rowname"="rowname", "colname"="colname"))
 
 
-write_delim(sample_cooccur_l,"results/sample_cooccur_l.tsv", delim="\t")
+#write_delim(sample_cooccur_l,"results/sample_cooccur_l.tsv", delim="\t")
+
+
 ######################## Site locations comparison ASV #################
-samples_locations <- metadata %>%
-    pivot_wider(id_cols=sites,
-                names_from=location,
-                values_from=ENA_RUN)
-
-
-dissi_loc <- samples_locations %>%
-    left_join(sample_cooccur_l,
-              by=c("loc_1"="rowname", "loc_2"="colname"))
-
-summary(dissi_loc)
-
-print("finish")
+#samples_locations <- metadata %>%
+#    pivot_wider(id_cols=sites,
+#                names_from=location,
+#                values_from=ENA_RUN)
+#
+#
+#dissi_loc <- samples_locations %>%
+#    left_join(sample_cooccur_l,
+#              by=c("loc_1"="rowname", "loc_2"="colname"))
+#
+#summary(dissi_loc)
