@@ -1,0 +1,275 @@
+# config.yml: every parameter, threshold, seed and pinned version of the pipeline.
+# The scripts in scripts/ and the targets pipeline (_targets.R) read it.
+# PEMA's own parameters are in pema.yaml.
+
+samples:
+  ena_project: PRJEB21776
+  filereport: data/metadata/filereport_read_run_PRJEB21776.tsv
+  attributes: data/metadata/ena_isd_2016_attributes.tsv
+  fastq_dir: data/raw/fastq
+  xml_dir: data/raw/ena_samples_xml
+
+reads:
+  # The V3-V4 primers as they are in the reads. The forward primer is
+  # degenerate at two positions (R, W); the string in the ENA record,
+  # ACTCCTACGGGAGGCAGCAG, matches fewer than half of the forward reads.
+  forward_primer: ACTCCTRCGGGAGGCWGCAG
+  reverse_primer: GGACTACHVGGGTWTCTAAT
+  # cutadapt: mismatches allowed as a share of the primer length (2 in 20
+  # bases), and the least number of primer bases that must be found.
+  max_error_rate: 0.1
+  min_overlap: 15
+
+pema:
+  repository: hariszaf/pema
+  version: 3.0.0
+  commit: 9b9e649ea828518959a5a91bf318fcc6fec161e9
+  outdir: results/objects/04_pema
+
+# Container images for the tools that are not in the conda environment.
+containers:
+  # the image PEMA 3.0.0 itself uses for cutadapt
+  cutadapt: quay.io/biocontainers/cutadapt:5.2--py312hfabe715_2
+  mafft: quay.io/biocontainers/mafft:7.525--h031d066_1
+  fasttree: quay.io/biocontainers/fasttree:2.1.11--h7b50bb2_5
+
+# MEDALUS-R desertification susceptibility of Europe, 1 km, three decades.
+# Borrelli et al. 2026, doi:10.1016/j.iswcr.2026.100723; data CC BY 4.0,
+# doi:10.5281/zenodo.23981364. The md5 are the ones Zenodo publishes.
+medalus:
+  zenodo_api: https://zenodo.org/api/records/23981364
+  dir: data/external/medalus_r
+  files:
+    - name: MEDALUS-R_Desertification_Susceptibility_Europe_1996-2005_1km.tif
+      decade: 1996_2005
+      md5: 0ed0ed42a5568c288429e19f15b2cc80
+    - name: MEDALUS-R_Desertification_Susceptibility_Europe_2006-2015_1km.tif
+      decade: 2006_2015
+      md5: 44cfb49942bb0744f30cc0603065a2c6
+    - name: MEDALUS-R_Desertification_Susceptibility_Europe_2016-2025_1km.tif
+      decade: 2016_2025
+      md5: a022db04dd767852efb98998629b7f50
+
+# Spatial layers. scripts/02a and 02b cut them to Crete on the workstation,
+# where data/external (the shared spatial folder) exists; the cuts go to
+# results/objects/02* and are copied to the cluster (README, "How to run").
+spatial:
+  # Crete is the region of this name in GADM level 1, with a margin in degrees
+  # so that cells and polygons on the coast are kept whole.
+  crete_region: Crete
+  bbox_margin_degrees: 0.1
+  # A sample on a cell without a value (sea, lake, a gap in the layer) takes
+  # the value of the nearest valued cell, if that cell is within this distance.
+  snap_max_m: 2000
+  # Greek Grid, in metres: for distances and areas.
+  crs_metric: "EPSG:2100"
+  elevation_bin_m: 200
+
+  gadm: data/external/gadm41_GRC_shp/gadm41_GRC_1.shp
+  clc: data/external/u2018_clc2018_v2020_20u1_geoPackage/DATA/U2018_CLC2018_V2020_20u1.gpkg
+  clc_layer: U2018_CLC2018_V2020_20u1
+  clc_legend: data/external/u2018_clc2018_v2020_20u1_geoPackage/Legend/clc_legend.dbf
+  geology: data/external/crete_geology/crete_geology.shp
+  # WDPA of Greece comes in three shapefiles
+  wdpa:
+    - data/external/WDPA_WDOECM_Dec2022_Public_GRC_shp/WDPA_WDOECM_Dec2022_Public_GRC_shp_0/WDPA_WDOECM_Dec2022_Public_GRC_shp-polygons.shp
+    - data/external/WDPA_WDOECM_Dec2022_Public_GRC_shp/WDPA_WDOECM_Dec2022_Public_GRC_shp_1/WDPA_WDOECM_Dec2022_Public_GRC_shp-polygons.shp
+    - data/external/WDPA_WDOECM_Dec2022_Public_GRC_shp/WDPA_WDOECM_Dec2022_Public_GRC_shp_2/WDPA_WDOECM_Dec2022_Public_GRC_shp-polygons.shp
+  # The three kinds of protected area the analysis uses, by their WDPA name
+  # ("Refugee" is the spelling in the WDPA).
+  wdpa_designations:
+    SPA: Special Protection Area (Birds Directive)
+    SAC: Special Areas of Conservation (Habitats Directive)
+    wildlife_refuge: Wildlife Refugee
+
+  elevation: data/external/EU_DEM_mosaic_1000K/eudem_dem_3035_europe.tif
+  worldclim_dir: data/external/world_clim/wc2.1_30s_bio
+  # Global Aridity Index v3.1; the file stores the index times 10,000.
+  # Version 3.0, used before, was withdrawn by its authors as too dry.
+  aridity: data/external/global_aridity_et0_v3_1/Global-AI_ET0__annual_v3_1/Global-AI_ET0__annual_v3_1/ai_v31_yr.tif
+  aridity_scale: 0.0001
+  aridity_class_limits: [0, 0.03, 0.2, 0.5, 0.65, 100]
+  aridity_class_names: [Hyper Arid, Arid, Semi-Arid, Dry sub-humid, Humid]
+  # Environmentally Sensitive Areas of Greece (Karamesouti et al. 2018), three
+  # periods, 2 km, Greek Grid. Its files carry no EPSG code.
+  esa_karamesouti_dir: data/external/ESDAC_CATENA_Desertification2018_RasterFiles
+  esa_karamesouti_periods: {period1: esa1stp, period2: esa2ndp, period3: esa3rdp}
+  esa_karamesouti_crs: "EPSG:2100"
+  # The classes of both desertification products, from least to most
+  # sensitive; in every cut they are stored as 1 to 8.
+  desertification_classes: [N, P, F1, F2, F3, C1, C2, C3]
+  # HWSD v2: the raster holds soil mapping unit ids; the two tables, exported
+  # from HWSD2.mdb, give the WRB soil of a unit and its name.
+  hwsd2: data/external/Harmonized_World_Soil_Database_HWSD2_RASTER/HWSD2.bil
+  hwsd2_units: data/external/hwsd2_tables/HWSD2_SMU.tsv
+  hwsd2_wrb_names: data/external/hwsd2_tables/HWSD2_D_WRB4.tsv
+  # HILDA+ land use states of two years; the change between them is the layer.
+  hilda_dir: data/external/hildap_vGLOB-1.0_geotiff_wgs84/hildap_GLOB-v1.0_lulc-states_crete
+  hilda_file: crete_hilda_plus_YEAR_states_GLOB-v1-0_wgs84-nn.tif
+  hilda_years: [1976, 2016]
+  hilda_names: data/external/hildap_vGLOB-1.0_geotiff_wgs84/hilda_transitions_names.tsv
+  # G2 soil erosion of Crete (Panagos et al. 2014): a coloured image; the
+  # colours of its legend are the classes, in t/ha per year.
+  g2_erosion: data/external/g2_erosion_crete_panagos2014/1-s2.0-S0303243413001116-mmc1.kmz
+  g2_classes:
+    - {class: "0 - 0.5", colour: "#38A800"}
+    - {class: "0.5 - 1", colour: "#6FC400"}
+    - {class: "1 - 2", colour: "#B0E000"}
+    - {class: "2 - 5", colour: "#FFFF00"}
+    - {class: "5 - 10", colour: "#FFAA00"}
+    - {class: "10 - 20", colour: "#FF5500"}
+    - {class: "> 20", colour: "#FF0000"}
+
+# FAPROTAX 2 (Louca lab), the mapper script and its reference data. Version 2.1
+# (2026-11-20) is the release; it places taxonomies other than SILVA better
+# than 2.0, which the TREC analysis used.
+faprotax:
+  dir: data/reference/faprotax
+  version: "2.1"
+  url: "https://pages.uoregon.edu/slouca/LoucaLab/archive/FAPROTAX2/SECTION_Download/MODULE_Downloads/CLASS_Latest%20release/UNIT_A_FAPROTAX_v2.1_mapper/FAPROTAX-mapper_v2.1.zip"
+  # Options of faprotax.R besides the files: the taxon table is normalised per
+  # sample before collapsing, and a function is called present for a taxon
+  # only at a probability of 0.8 (default 0.5, at which a taxon matched at
+  # phylum level inherits functions of its clade). Values from the TREC analysis.
+  args: ["-n", "columns_before_collapsing", "--hsp_min_likelihood_for_presence", "0.8"]
+
+# metaTraits (https://metatraits.embl.de), trait summaries per NCBI taxon.
+metatraits:
+  dir: data/reference/metatraits
+  base_url: "https://www.bork.embl.de/~robbani/metatraits"
+  files:
+    genus_all: ncbi_genus_summary_all.tsv.gz
+    family_all: ncbi_family_summary_all.tsv.gz
+    genus_cultures: ncbi_genus_summary_no_predictions.tsv.gz
+    family_cultures: ncbi_family_summary_no_predictions.tsv.gz
+  # A trait is tested and plotted when, in half of the samples or more, at
+  # least this share of the reads is in taxa with a value for it.
+  min_read_coverage: 0.2
+
+# rrnDB (https://rrndb.umms.med.umich.edu): the number of 16S rRNA gene copies
+# per genome, summarised per NCBI taxon (scripts/01f, 10; R/community.R).
+rrndb:
+  dir: data/reference/rrndb
+  version: "5.10"
+  url: "https://rrndb.umms.med.umich.edu/downloads/rrnDB-5.10_pantaxa_stats_NCBI.tsv.zip"
+  file: rrnDB-5.10_pantaxa_stats_NCBI.tsv
+  # A taxon takes the mean copy number of its genus; when rrnDB has no genome
+  # of the genus, that of its family, and so on up these ranks.
+  ranks: [genus, family, order, class, phylum, domain]
+
+# Taxonomy of the ASVs (scripts/05_build_taxon_tables.R).
+taxonomy:
+  keep_domains: [Bacteria, Archaea]
+  # crest4 lineages name no ranks. In its SILVA 138 database the rank is the
+  # position in the lineage: root; Main genome; domain; (superkingdom);
+  # (superphylum or group); phylum; class; order; family; genus; species.
+  # A few candidate-radiation lineages (Saccharimonadia, Parcubacteria) are one
+  # level shallower there, so their class sits in the phylum column.
+  rank_positions: {domain: 3, phylum: 6, class: 7, order: 8, family: 9, genus: 10, species: 11}
+
+# Normalisation of the read counts for diversity: scaling with ranked
+# subsampling (SRS) to a common depth. Samples with fewer reads are left out.
+normalisation:
+  depth: 10000
+  seed: 1
+
+# Phylogeny of the ASVs (scripts/09_build_phylogeny.sh): the ASVs found in at
+# least this many kept samples; the options given to MAFFT and FastTree.
+phylogeny:
+  min_samples: 2
+  mafft_options: "--auto --quiet"
+  fasttree_options: "-nt -gtr -gamma -quiet"
+
+# Co-occurrence network of the taxa (scripts/08a, 08b; R/network.R).
+networks:
+  # A taxon is a node when it occurs in more than this share of the samples.
+  min_prevalence: 0.05
+  # Taxa classified to family or above only are nodes too, at their own rank:
+  # with SILVA about 70 % of the reads of these soils stop above genus.
+  keep_unresolved: true
+  # FlashWeave: sensitive mode (it assumes linear relations of the normalised
+  # abundances); not the heterogeneous mode, which is meant for thousands of
+  # samples from very different habitats; conditioning on up to max_k other
+  # taxa; alpha is the significance level of an edge after FDR correction.
+  flashweave: {sensitive: true, heterogeneous: false, normalize: true, max_k: 3, alpha: 0.01, FDR: true, n_obs_min: -1}
+  # Sample-specific subnetworks (Deutschmann et al. 2024): an edge is kept for a
+  # class of samples when its two genera occur together in more than
+  # jaccard_min of the samples with either; a class needs min_group_samples.
+  subnetworks: {jaccard_min: 0.2, min_group_samples: 3}
+  # An edge is global, prevalent or low-frequency across the classes of a
+  # grouping when more than this share of every class's subnetworks hold it.
+  edge_classes: {global: 0.7, prevalent: 0.5, low_frequency: 0.2}
+  # The class columns of the sample table the subnetworks are made for.
+  groupings: [esa_karamesouti_period3, medalus_2016_2025, medalus_trend, aridity_class, clc_label1, clc_label2,
+              hwsd2_soil, geology_unit, g2_erosion, hilda_stable, protection_status, vegetation_zone, elevation_bin]
+
+# Diversity (R/diversity.R).
+diversity:
+  hclust_k: 6          # clusters of samples, as in the earlier analysis
+  nmds_trymax: 100
+umap:
+  n_neighbors: 50
+  min_dist: 0.7
+  seed: 123
+
+# Generalists and specialists (R/taxonomy.R), as shares of the samples: the
+# earlier analysis used more than 120 and fewer than 10 of 138 samples.
+prevalence:
+  generalist_min_samples: 0.87
+  specialist_max_samples: 0.07
+  specialist_min_share: 0.003
+
+# Tests across the map layers (R/tests.R).
+statistics:
+  seed: 123
+  permutations: 9999
+  # a class needs this many samples (or sites, in the site-level tests)
+  min_class_n: 3
+  categorical_layers: [esa_karamesouti_period3, medalus_1996_2005, medalus_2006_2015, medalus_2016_2025, medalus_trend,
+                       aridity_class, clc_label1, clc_label2, clc_label3, hwsd2_soil, geology_unit, g2_erosion,
+                       hilda_name, protection_status, vegetation_zone, elevation_bin]
+  numeric_layers: [elevation, total_organic_carbon, total_nitrogen, carbon_nitrogen_ratio, water_content,
+                   bio_1, bio_12, aridity_index, esa_karamesouti_period3_score, medalus_2016_2025_score, medalus_change]
+  alpha_metrics: [asv_richness, asv_shannon, asv_chao1, faith_pd, taxa_richness, taxa_shannon, mean_copy_number,
+                  pcoa1, pcoa2, nmds1, nmds2, umap1, umap2]
+  # the layers the function and trait heatmaps and the ordination figures are drawn for
+  figure_layers: [esa_karamesouti_period3, medalus_2016_2025, clc_label2, aridity_class]
+
+# Differential abundance (R/differential_abundance.R): ANCOM-BC2 and MaAsLin 3
+# on the raw reads of the taxa, the site as a random effect.
+differential_abundance:
+  min_prevalence: 0.1            # a taxon is tested when in at least this share of the samples
+  random_effect: "(1 | site_id)"
+  alpha: 0.05
+  # a class is compared with the reference when it has this many samples and sites
+  min_class_samples: 10
+  min_class_sites: 5
+  ancombc2: {pseudo_sens: true, s0_perc: 0.05, dunnett_draws: 1000}
+  # Cores for one model. ANCOM-BC2 on one variable took 25 minutes on one core
+  # (490 taxa, 138 samples). Keep equal to -c in scripts/run_targets.sbatch.
+  cores: 8
+  # numeric: the effect is per standard deviation. categorical: every class
+  # against the reference. The scores of the ordinal layers (1 = lowest class)
+  # are tested as numbers, so that the order of the classes is used.
+  variables:
+    - {variable: total_organic_carbon, column: total_organic_carbon, type: numeric}
+    - {variable: total_nitrogen, column: total_nitrogen, type: numeric}
+    - {variable: carbon_nitrogen_ratio, column: carbon_nitrogen_ratio, type: numeric}
+    - {variable: water_content, column: water_content, type: numeric}
+    - {variable: elevation, column: elevation, type: numeric}
+    - {variable: mean_temperature, column: bio_1, type: numeric}
+    - {variable: annual_precipitation, column: bio_12, type: numeric}
+    - {variable: aridity_index, column: aridity_index, type: numeric}
+    - {variable: esa_karamesouti, column: esa_karamesouti_period3_score, type: numeric}
+    - {variable: medalus_1996_2005, column: medalus_1996_2005_score, type: numeric}
+    - {variable: medalus_2006_2015, column: medalus_2006_2015_score, type: numeric}
+    - {variable: medalus_2016_2025, column: medalus_2016_2025_score, type: numeric}
+    - {variable: medalus_change, column: medalus_change, type: numeric}
+    - {variable: g2_erosion, column: g2_erosion_score, type: numeric}
+    - {variable: land_cover_level1, column: clc_label1, type: categorical, reference: Forest and semi natural areas}
+    - {variable: land_cover_level2, column: clc_label2, type: categorical, reference: Scrub and/or herbaceous vegetation associations}
+    - {variable: land_use_change, column: hilda_stable, type: categorical, reference: stable}
+    - {variable: soil, column: hwsd2_soil, type: categorical, reference: Lithic Leptosols}
+    - {variable: geology, column: geology_unit, type: categorical, reference: Q.al}
+    - {variable: protection, column: protection_status, type: categorical, reference: none}
+    - {variable: vegetation_zone, column: vegetation_zone, type: categorical, reference: lowland}

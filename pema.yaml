@@ -1,0 +1,71 @@
+# pema.yaml: the parameters file of PEMA 3.0.0 (https://github.com/hariszaf/pema).
+#
+# scripts/04_run_pema.sh gives this file to PEMA with --params-file. Paths are
+# relative to the repository root, where the script runs. A parameter left
+# empty is not passed to its tool, so the tool's own default applies.
+
+# The read pairs after primer removal (scripts/03_trim_primers.sh). PEMA 3 runs
+# cutadapt for ITS only, and these 16S reads need it: see config.yml, reads.
+raw_reads: results/objects/03_trimmed_reads
+
+marker_gene: 16S
+
+# Cores for fastp, DADA2 and crest4. Keep equal to -c in scripts/run_pema.sbatch.
+threads: 32
+
+# PEMA writes its own output tree; it is kept as it is.
+outdir: results/objects/04_pema
+
+# ASVs with DADA2: the reads are denoised as pairs and merged afterwards.
+clustering_algo: dada2
+
+classifier: crest
+
+# ASVs with fewer reads than this over all samples are removed. 2 removes only
+# the ASVs seen once; the analysis before PEMA 3 kept every ASV.
+min_oligotons: 2
+
+
+fastp:
+  # Reads with an N are dropped: DADA2 does not accept them (PEMA forces 0 too).
+  n_base_limit: 0
+
+
+dada2:
+  # Lengths the forward and the reverse reads are cut to. The analysis before
+  # PEMA 3 used DADA2's truncLen 280 and 230 before removing 20 bases of primer,
+  # so 260 and 210 bases of sequence. The V3-V4 amplicon without primers is
+  # about 400 to 430 bases, which leaves an overlap of 40 bases or more.
+  trunc_len_forward: 260
+  trunc_len_reverse: 210
+
+  # Each sample is denoised on its own, as before.
+  pool: false
+
+  min_overlap: 12
+  max_mismatch: 0
+  chimera_method: consensus
+  nbases: 1e8
+
+
+crest:
+  # SILVA 138 with PR2, the crest4 database for 16S and 18S.
+  database: silvamod138pr2
+
+  # Where crest4 keeps its databases, so that the 4 GB are downloaded once.
+  mount_crest_dbs: data/reference/crest4
+
+  search_algo: vsearch
+  min_score: 0.75
+  min_smlrty: true
+  score_drop: 2.0
+
+
+ncbi_taxonomy:
+  # The NCBI lineage and taxids of every taxon: metaTraits is joined on them
+  # (scripts/07_join_metatraits.R).
+  get_ncbi_taxonomy: true
+
+  # Leave empty. Export NCBI_API_KEY in the shell instead, so the key stays
+  # out of git; without a key the lookups are only slower.
+  ncbi_api_key:

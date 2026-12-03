@@ -1,15 +1,43 @@
-# Excude these files from repo
-#
-*.DS_Store
-*.Rhistory
-*.RData
-*.swp
+# Data that is not in git: raw reads, shared spatial datasets, reference databases
+/data/raw/
+/data/external
+/data/reference/
 
-*.csv
-*.tsv
-*.xlsx
-*.pdf
-*.tiff
-figures/
-data/
-results/
+# Everything generated
+/results/
+/scratch/
+/_targets/
+
+# renv library (renv.lock and renv/activate.R are in git)
+/renv/library/
+/renv/local/
+/renv/staging/
+/renv/sandbox/
+
+# Nextflow leftovers in the root
+/.nextflow/
+.nextflow.log*
+/work/
+
+# Folders and files of the analysis before PEMA 3, kept on disk (README, "Legacy")
+/ena_data/
+/ena_metadata/
+/dada2_output/
+/pema215/
+/pema_v2.1.5.sif
+/parameters.tsv
+/spatial_data/
+/output/
+/figures/
+/ESDAC_R_scripts_LUCAS_Biodiversity_Bacteria_Fungi_Labouyrie_et_al_2023/
+/saving_plot*.jpeg
+/scripts/isd_crete_hpc_job.sh
+/scripts/isd_crete_phylogeny.sh
+slurm.*
+
+# Editor, R and system leftovers
+.Rhistory
+.RData
+*.swp
+.DS_Store
+*.log
