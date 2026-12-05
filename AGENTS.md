@@ -28,9 +28,9 @@ pipeline in three parts: PEMA (Nextflow), stand-alone scripts, and an R
 ├── R/               the functions the targets call, one file per topic
 ├── scripts/         everything that runs outside targets, and the SLURM job files
 ├── data/
-│   ├── raw/         immutable inputs: fastq/, ena_samples_xml/. Not in git. fastq may be a symlink.
+│   ├── raw/         immutable inputs: fastq/, ena_samples_xml/, mock_fastq/. Not in git. fastq may be a symlink.
 │   ├── external/    shared spatial datasets. Not in git. A symlink; on the workstation only.
-│   ├── reference/   reference databases: crest4/, faprotax/, metatraits/, rrndb/. Not in git.
+│   ├── reference/   reference databases: crest4/, faprotax/, metatraits/, rrndb/, zymo/. Not in git.
 │   ├── metadata/    sample metadata as TSV. In git.
 │   ├── MANIFEST.sha256   checksums of data/raw. In git.
 │   └── SOURCES.tsv       origin, version, date, checksum of every external dataset and tool. In git.
@@ -63,6 +63,9 @@ pipeline in three parts: PEMA (Nextflow), stand-alone scripts, and an R
    downloads (`01*`), the cuts of the spatial layers (`02*`), the taxon tables
    (`05`), FAPROTAX 2 (`06`), metaTraits (`07`), the network inference in
    Julia (`08*`), the phylogeny (`09`) and the 16S copy numbers from rrnDB (`10`).
+   The mock community check (`11*`) stands apart: it runs part 1 on public
+   runs of communities of known composition and scores them. It reads nothing
+   from stages 03 to 10, and no other stage or target reads its output.
 3. **Statistics, ecology and figures: targets.** `_targets.R` calls the
    functions in `R/`. It reads only `config.yml`, `data/metadata/` and the
    files the scripts wrote to `results/`. It never goes online.
@@ -81,13 +84,14 @@ a step that needs another tool, another language, or the internet.
 - A script writes only files with its own prefix. It reads only from `data/`,
   `config.yml`, `pema.yaml` and `results/` files with a lower stage number.
 - Exceptions, the only code that goes online:
-  - the download scripts (`01a_` to `01f_`) write to `data/raw/`,
+  - the download scripts (`01a_` to `01g_`) write to `data/raw/`,
     `data/external/` and `data/reference/`. There the files keep the names
     their provider gave them. A download script writes under a temporary name
     and renames the file when it is complete, never deletes or overwrites a
     file that exists, and is run by hand. Every dataset it adds gets a row in
     `data/SOURCES.tsv`.
-  - `04_run_pema.sh` pulls containers, the crest4 database and queries NCBI.
+  - `04_run_pema.sh` and `11b_run_pema_mock.sh` pull containers, the crest4
+    database and query NCBI.
 - Every script starts with a header comment: purpose, inputs, outputs, how to run.
 - The SLURM job files (`scripts/run_*.sbatch`) only set up the environment
   and call the scripts in order, one log each. They hold no analysis.
@@ -170,6 +174,10 @@ disagree, choose clearer.
 - Three job files, chained with `--dependency=afterok`:
   `scripts/run_pema.sbatch` (stages 03, 04), `scripts/run_scripts.sbatch`
   (05 to 10) and `scripts/run_targets.sbatch` (`renv::restore()`, `tar_make()`).
+- A fourth job file, `scripts/run_mock.sbatch` (stage 11, the mock community
+  check), is submitted on its own, before the three. Its PEMA runs keep
+  Nextflow's record of finished steps in `scratch/nextflow_cache_mock_*`, not
+  in `.nextflow/`, so that `-resume` of the full PEMA run is not disturbed.
 - Every job loads `Miniforge3`, activates `trec-soil`, sets a UTF-8 locale and
   one BLAS thread per core, as the TREC job files do.
 - `data/external` does not exist on the cluster: the cuts of the spatial
@@ -364,3 +372,61 @@ except the common depth (4,000 reads instead of 10,000):
   heterogeneous mode was not compared.
 - Nothing was committed or pushed. The branch `pema3-pipeline` holds the
   removals and the two renames staged; the new files are untracked.
+
+### Mock community check (2026-12-02 to 2026-12-05)
+
+**The requests, verbatim.** "make a /deep-research for the best mock
+communities datasets to test a 16s amplicon study pipeline . this is a sanity
+check for pema 3.0 prior to running it. It will run on the EMBL cluster.
+examples: Systematic improvement of amplicon marker gene methods for increased
+accuracy in microbiome studies and A high-throughput and time-efficient
+Nanopore full-length 16S rRNA gene sequencing protocol for synthetic microbial
+communities." Then, on the report: "implement them to the pipeline in order to
+run it on the cluster later".
+
+**What was built.**
+
+- The research report and its five notes files, in `scratch/reports/` and
+  `scratch/research_notes/` (not in git).
+- `scripts/01g_download_mock_reads.sh`; stage 11 (`11a_trim_mock_primers.sh`,
+  `11b_run_pema_mock.sh`, `11c_score_mock.R`); the job file
+  `scripts/run_mock.sbatch`; the block `mock` in `config.yml`.
+- `data/metadata/mock_runs.tsv` (the six runs, their mock set and primers),
+  `filereport_read_run_mock.tsv` (ENA's file report, fetched 2026-12-05) and
+  `mock_zymo_expected.tsv` (the eight bacteria, their genus in crest4 and
+  theoretical 16S share).
+- Twelve lines in `data/MANIFEST.sha256` and two rows in `data/SOURCES.tsv`.
+
+**Decided, and why.** The lines of 2026-12-05 under "Decisions" in README.md.
+The ones to remember: each mock set is its own PEMA run with its own Nextflow
+cache folder; the expected sequences come from the genomes; the verdict
+judges the settings, and what depends on the source library or the database
+is a note.
+
+**Checks, on the workstation (podman, 4 cores, in a git worktree).**
+
+- `01g`: the twelve fastq downloaded (ENA closed several connections; the
+  retries completed them); each md5 equal to ENA's; the Zymo archive equal to
+  the sha256 in `config.yml`; a second run found everything in place.
+- `11a`: both primers in 95 % of the Holm pairs and 99 % of the others.
+- `11b`: the four PEMA runs finished in 15 minutes, the sets of one run
+  included; no `.nextflow/` folder appeared in the root. Run a second time,
+  every step of every set was taken from its cache (94, 15, 17 and 152 steps).
+- `11c`: twelve expected sequences per primer pair, as the research had
+  computed; the six verdicts and the notes as written in README.md.
+- The chimera note was checked without DADA2, by the species of the two ends
+  of each trimmed pair; the genus note by naming the 100 crest4 hits of the
+  *S. aureus* ASV.
+
+**Not verified, or not done.**
+
+- Nothing was run on the cluster: `run_mock.sbatch`, Apptainer and the
+  download from a login node are untested there.
+- The limits in `config.yml` were not tuned on anything; they are the ones
+  read from the literature.
+- HC227 has no expected sequences here (its reference was not obtained); its
+  run is described, not scored.
+- The Zymo lot of each public run is unknown.
+- crest4's settings were left as they are; the *S. aureus* finding was not
+  followed into the soil data.
+- `MEMORY.md` was not changed: the project memory holds nothing new.

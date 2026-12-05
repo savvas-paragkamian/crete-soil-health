@@ -1,0 +1,9 @@
+species	genome_file	genus_in_crest4	percent_16s
+Pseudomonas aeruginosa	Pseudomonas_aeruginosa_complete_genome.fna	Pseudomonas	4.2
+Escherichia coli	Escherichia_coli_complete_genome.fna	Escherichia-Shigella	10.1
+Salmonella enterica	Salmonella_enterica_complete_genome.fna	Salmonella	10.4
+Lactobacillus fermentum	Lactobacillus_fermentum_complete_genome.fna	Limosilactobacillus	18.4
+Enterococcus faecalis	Enterococcus_faecalis_complete_genome.fna	Enterococcus	9.9
+Staphylococcus aureus	Staphylococcus_aureus_complete_genome.fna	Staphylococcus	15.5
+Listeria monocytogenes	Listeria_monocytogenes_complete_genome.fna	Listeria	14.1
+Bacillus subtilis	Bacillus_subtilis_complete_genome.fna	Bacillus	17.4

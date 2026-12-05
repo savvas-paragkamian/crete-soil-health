@@ -1,0 +1,7 @@
+sample_id	mock_set	community	primers	study_accession	source
+SRR8548388	holm2019	zymo	study	PRJNA489669	Holm et al. 2019, mSystems, PMC6381223: ZymoBIOMICS control, library ZYMO1
+SRR8548302	holm2019	zymo	study	PRJNA489669	Holm et al. 2019, mSystems, PMC6381223: ZymoBIOMICS control, library ZYMO3
+SRR8548312	holm2019	zymo	study	PRJNA489669	Holm et al. 2019, mSystems, PMC6381223: ZymoBIOMICS control, library ZYMO7
+SRR13006008	abellan2021	zymo	341F_785R	PRJNA674596	Abellan-Schneyder et al. 2021, mSphere, PMC8544895: ZymoBIOMICS DNA standard D6306, replicate A
+SRR20752610	stevens2023	zymo	341F_785R	PRJNA862376	Stevens et al. 2023, Sci Rep, doi:10.1038/s41598-023-36101-8: ZymoBIOMICS DNA standard D6305, beside 24 soil libraries
+SRR33707306	fares2025	hc227	341F_785R	PRJNA975486	Fares et al. 2025, Environ Microbiome, doi:10.1186/s40793-025-00705-6: HC227, genomic DNA of 227 strains

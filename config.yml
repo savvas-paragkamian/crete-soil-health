@@ -33,6 +33,50 @@ containers:
   mafft: quay.io/biocontainers/mafft:7.525--h031d066_1
   fasttree: quay.io/biocontainers/fasttree:2.1.11--h7b50bb2_5
 
+# Mock communities: the check of the reads-to-ASVs part before the full run
+# (stage 11). Six public runs of communities of known composition, all V3-V4
+# on MiSeq 2x300 with the primers still in the reads. Each source project is
+# one mock set and one PEMA run, with the parameters of pema.yaml.
+mock:
+  # one row per run: sample_id, mock_set, community, primers, where it comes from
+  runs: data/metadata/mock_runs.tsv
+  # ENA's file report of the six runs (addresses and md5 of the fastq files)
+  filereport: data/metadata/filereport_read_run_mock.tsv
+  fastq_dir: data/raw/mock_fastq
+  # Column primers of the runs table is "study" (the primers of the reads
+  # block above) or "341F_785R", the pair below.
+  forward_primer_341f: CCTACGGGNGGCWGCAG
+  reverse_primer_785r: GACTACHVGGGTATCTAATCC
+  # Reference genomes of the ZymoBIOMICS standards (D6300, D6305, D6306),
+  # version 3 of July 2023. The expected sequences are cut from the genomes:
+  # they hold two single-copy variants that Zymo's own 16S files leave out.
+  zymo_url: https://zymo-files.s3.amazonaws.com/BioPool/ZymoBIOMICS.STD.refseq.v3.zip
+  zymo_sha256: 9c7002d4f353d8b6f55ca41e6f162c59e5524f145136a4e9b7eae3409555749d
+  zymo_dir: data/reference/zymo
+  zymo_genomes: data/reference/zymo/ZymoBIOMICS.STD.refseq.v3/Genomes
+  # the eight bacteria: genome file, genus as crest4 names it, share of the 16S copies
+  zymo_expected: data/metadata/mock_zymo_expected.tsv
+  # Length without primers of a V3-V4 amplicon cut from a genome.
+  amplicon_length_min: 350
+  amplicon_length_max: 500
+  # An ASV this close to an expected sequence is a near miss (13 differences
+  # in 430 bases is 97 % identity); further away it is "other".
+  near_miss_max_differences: 13
+  # Limits of results/tables/11c_mock_runs.tsv. They are a reading of the
+  # benchmark literature, mostly on V4 data; no standard defines them
+  # (README, Decisions).
+  limits:
+    # Beyond these the verdict of a run is "investigate": they test the
+    # primer removal and the read lengths of this pipeline. A Zymo run must
+    # also hold the dominant sequence of each of the eight species.
+    min_share_pairs_with_primers: 0.8
+    min_share_merged: 0.5
+    # Beyond these a run gets a note: they depend on the laboratory that
+    # made the library (chimeras, reads of other libraries, PCR bias).
+    max_share_chimeric: 0.25
+    min_share_reads_exact: 0.97
+    max_fold_error: 5
+
 # MEDALUS-R desertification susceptibility of Europe, 1 km, three decades.
 # Borrelli et al. 2026, doi:10.1016/j.iswcr.2026.100723; data CC BY 4.0,
 # doi:10.5281/zenodo.23981364. The md5 are the ones Zenodo publishes.
